@@ -24,3 +24,22 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+@keyframes barakaMarquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-baraka-marquee {
+  display: inline-flex;
+  width: max-content;
+  animation: barakaMarquee 32s linear infinite;
+}
+
+.animate-baraka-marquee:hover {
+  animation-play-state: paused;
+}

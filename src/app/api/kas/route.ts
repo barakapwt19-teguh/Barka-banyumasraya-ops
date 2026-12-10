@@ -1,0 +1,338 @@
+import { NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { getSession, resolveAllowedCabang } from '@/lib/auth';
+import { formatDateID, normalizeDateISO, parseNum } from '@/lib/business-rules';
+
+async function getBarangKirimCols() {
+  try {
+    const info = await db.execute(`PRAGMA table_info(barang_kirim)`);
+    const cols = new Set(info.rows.map((r) => String(r.name || '').toLowerCase()));
+    if (cols.size === 0) return null;
+    return {
+      tglBrg: cols.has('tgl_barang') ? 'tgl_barang' : 'tgl_brg',
+      hasBayar: cols.has('bayar'),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function GET(req: Request) {
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+
+    const { searchParams } = new URL(req.url);
+    const cab = resolveAllowedCabang(session, searchParams.get('cabang'));
+    const rawBulan = String(searchParams.get('bulan') || '').trim();
+    const todayWib = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+    const bulan = /^\d{4}-\d{2}$/.test(rawBulan) ? rawBulan : todayWib.slice(0, 7);
+
+    const conditions: string[] = ['substr(tanggal, 1, 7) = ?'];
+    const args: (string | number)[] = [bulan];
+    if (cab !== 'ALL') {
+      conditions.unshift('cabang = ?');
+      args.unshift(cab);
+    }
+    const whereSql = `WHERE ${conditions.join(' AND ')}`;
+
+    // 1. Mutasi kas gudang (hanya pengeluaran & setoran; abaikan legacy PELUNASAN_TAGIHAN)
+    const kasRes = await db.execute({
+      sql: `SELECT * FROM kas_gudang ${whereSql}
+              AND UPPER(COALESCE(kategori, '')) <> 'PELUNASAN_TAGIHAN'
+            ORDER BY tanggal DESC, id DESC LIMIT 1000`,
+      args,
+    });
+
+    // 2. Data harian Distribusi pada bulan aktif
+    const distRes = await db.execute({
+      sql: `SELECT cabang, tanggal, tujuan_nom, bayar, bbm, lb, lain_lain FROM distribusi ${whereSql}`,
+      args,
+    });
+
+    // 3. Data harian Barang Kirim pada bulan aktif (berdasarkan tgl_barang)
+    const bkCols = await getBarangKirimCols();
+    let bkRows: any[] = [];
+    if (bkCols) {
+      const krmConds = [`substr(${bkCols.tglBrg}, 1, 7) = ?`];
+      if (cab !== 'ALL') krmConds.unshift('cabang = ?');
+      const krmRes = await db.execute({
+        sql: `SELECT cabang, ${bkCols.tglBrg} AS tanggal, tunai, ${
+          bkCols.hasBayar ? 'bayar' : "'LUNAS' AS bayar"
+        } FROM barang_kirim WHERE ${krmConds.join(' AND ')}`,
+        args,
+      });
+      bkRows = krmRes.rows;
+    }
+
+    // 4. Data harian Pelunasan Tagihan pada bulan aktif (berdasarkan tgl_lunas)
+    const lunasConds = ['substr(tgl_lunas, 1, 7) = ?'];
+    if (cab !== 'ALL') lunasConds.unshift('cabang = ?');
+    const lunasRes = await db.execute({
+      sql: `SELECT cabang, tgl_lunas, nominal_bayar, metode_bayar FROM pelunasan_tagihan WHERE ${lunasConds.join(' AND ')}`,
+      args,
+    });
+
+    // Kerangka rekap tanggal 01 s/d akhir bulan
+    const [yrStr, moStr] = bulan.split('-');
+    const year = Number(yrStr);
+    const month = Number(moStr);
+    const daysInMonth = new Date(year, month, 0).getDate();
+
+    const recapMap: Record<
+      string,
+      {
+        tanggalISO: string;
+        tanggal: string;
+        setoranMsk: number;
+        bbm: number;
+        lb: number;
+        totalSetoran: number;
+        lokalanTunai: number;
+        tagihanMasuk: number;
+        tagihanDistKirim: number;
+        setorCash: number;
+        setorTransfer: number;
+      }
+    > = {};
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dd = String(d).padStart(2, '0');
+      const iso = `${bulan}-${dd}`;
+      recapMap[iso] = {
+        tanggalISO: iso,
+        tanggal: `${dd}/${moStr}/${yrStr.slice(2)}`,
+        setoranMsk: 0,
+        bbm: 0,
+        lb: 0,
+        totalSetoran: 0,
+        lokalanTunai: 0,
+        tagihanMasuk: 0,
+        tagihanDistKirim: 0,
+        setorCash: 0,
+        setorTransfer: 0,
+      };
+    }
+
+    let setoranDistribusi = 0;
+    let transferMasukAdminCabang = 0; // Khusus 5 cabang non-Purwokerto
+    let transferMasukOwnerPwt = 0;    // Khusus Purwokerto (langsung ke rekening Owner)
+
+    // A. Akumulasi Distribusi
+    for (const r of distRes.rows) {
+      const rowCab = String(r.cabang || '').trim().toUpperCase();
+      const isPwt = rowCab === 'PURWOKERTO';
+      const tgl = String(r.tanggal || '').slice(0, 10);
+      const bayar = String(r.bayar || '').toUpperCase();
+      const nom = Number(r.tujuan_nom || 0);
+      const bbm = Number(r.bbm || 0);
+      const lb = Number(r.lb || 0);
+      const lain = Number(r.lain_lain || 0);
+
+      const msk = bayar === 'LUNAS' ? nom : 0;
+      const net = msk - bbm + lb + lain;
+      setoranDistribusi += net;
+
+      if (bayar === 'TRANSFER') {
+        if (isPwt) transferMasukOwnerPwt += nom;
+        else transferMasukAdminCabang += nom;
+      }
+
+      if (recapMap[tgl]) {
+        recapMap[tgl].setoranMsk += msk;
+        recapMap[tgl].bbm += bbm;
+        recapMap[tgl].lb += lb;
+        recapMap[tgl].totalSetoran += net;
+        if (bayar === 'TAGIHAN') recapMap[tgl].tagihanDistKirim += nom;
+        if (bayar === 'TRANSFER' && isPwt) recapMap[tgl].setorTransfer += nom;
+      }
+    }
+
+    // B. Akumulasi Barang Kirim
+    let tunaiBarangKirim = 0;
+    for (const r of bkRows) {
+      const rowCab = String(r.cabang || '').trim().toUpperCase();
+      const isPwt = rowCab === 'PURWOKERTO';
+      const tgl = String(r.tanggal || '').slice(0, 10);
+      const bayar = String(r.bayar || 'LUNAS').toUpperCase();
+      const tunai = Number(r.tunai || 0);
+      if (tunai <= 0) continue;
+
+      if (bayar === 'LUNAS') tunaiBarangKirim += tunai;
+      if (bayar === 'TRANSFER') {
+        if (isPwt) transferMasukOwnerPwt += tunai;
+        else transferMasukAdminCabang += tunai;
+      }
+
+      if (recapMap[tgl]) {
+        if (bayar === 'LUNAS') recapMap[tgl].lokalanTunai += tunai;
+        else if (bayar === 'TAGIHAN') recapMap[tgl].tagihanDistKirim += tunai;
+        else if (bayar === 'TRANSFER' && isPwt) recapMap[tgl].setorTransfer += tunai;
+      }
+    }
+
+    // C. Akumulasi Pelunasan Tagihan
+    let tagihanMasukCash = 0;
+    for (const r of lunasRes.rows) {
+      const rowCab = String(r.cabang || '').trim().toUpperCase();
+      const isPwt = rowCab === 'PURWOKERTO';
+      const tgl = String(r.tgl_lunas || '').slice(0, 10);
+      const nom = Number(r.nominal_bayar || 0);
+      const metode = String(r.metode_bayar || 'TUNAI').toUpperCase();
+
+      if (metode === 'TRANSFER') {
+        if (isPwt) transferMasukOwnerPwt += nom;
+        else transferMasukAdminCabang += nom;
+        if (recapMap[tgl]) recapMap[tgl].setorTransfer += nom;
+      } else {
+        tagihanMasukCash += nom;
+        if (recapMap[tgl]) recapMap[tgl].tagihanMasuk += nom;
+      }
+    }
+
+    // D. Akumulasi Mutasi Kas Keluar & Setoran (SETOR_CASH, SETOR_TRANSFER, OPERASIONAL, GAJI, KASBON, DLL)
+    let totalSetorCash = 0;
+    let totalSetorTransferAdmin = 0;
+    let totalBiayaOperasionalGajiKasbon = 0;
+
+    const rows = kasRes.rows.map((r) => {
+      const tgl = String(r.tanggal || '').slice(0, 10);
+      const jenis = String(r.jenis || 'KELUAR').toUpperCase();
+      const kategori = String(r.kategori || '').toUpperCase();
+      const uraian = String(r.uraian || '');
+      const nom = Number(r.nominal || 0);
+
+      if (kategori === 'SETOR_CASH') {
+        totalSetorCash += nom;
+        if (recapMap[tgl]) recapMap[tgl].setorCash += nom;
+      } else if (kategori === 'SETOR_TRANSFER') {
+        totalSetorTransferAdmin += nom;
+        if (recapMap[tgl]) recapMap[tgl].setorTransfer += nom;
+      } else {
+        totalBiayaOperasionalGajiKasbon += nom;
+      }
+
+      return {
+        id: Number(r.id),
+        cabang: String(r.cabang),
+        tanggal: formatDateID(tgl),
+        tanggalISO: tgl,
+        jenis,
+        kategori,
+        uraian,
+        nominal: nom,
+        admin: String(r.admin || ''),
+      };
+    });
+
+    const dailyRecap = Object.values(recapMap);
+    const recapTotals = dailyRecap.reduce(
+      (acc, d) => ({
+        setoranMsk: acc.setoranMsk + d.setoranMsk,
+        bbm: acc.bbm + d.bbm,
+        lb: acc.lb + d.lb,
+        totalSetoran: acc.totalSetoran + d.totalSetoran,
+        lokalanTunai: acc.lokalanTunai + d.lokalanTunai,
+        tagihanMasuk: acc.tagihanMasuk + d.tagihanMasuk,
+        tagihanDistKirim: acc.tagihanDistKirim + d.tagihanDistKirim,
+        setorCash: acc.setorCash + d.setorCash,
+        setorTransfer: acc.setorTransfer + d.setorTransfer,
+      }),
+      {
+        setoranMsk: 0,
+        bbm: 0,
+        lb: 0,
+        totalSetoran: 0,
+        lokalanTunai: 0,
+        tagihanMasuk: 0,
+        tagihanDistKirim: 0,
+        setorCash: 0,
+        setorTransfer: 0,
+      }
+    );
+
+    // Saldo Fisik Cash Gudang = (Net Setoran Distribusi + Lokalan Tunai + Tagihan Masuk Cash) - (Setor Cash + Operasional/Gaji/Kasbon)
+    const totalKasKeluarCash = totalSetorCash + totalBiayaOperasionalGajiKasbon;
+    const saldoFisikCash = setoranDistribusi + tunaiBarangKirim + tagihanMasukCash - totalKasKeluarCash;
+
+    // Saldo Rekening Admin Cabang (Non-Purwokerto) = Transfer Masuk ke Admin Cabang - Setor Transfer yang sudah disetor
+    const saldoRekeningAdminCabang = Math.max(0, transferMasukAdminCabang - totalSetorTransferAdmin);
+
+    return NextResponse.json({
+      ok: true,
+      bulan,
+      summary: {
+        setoranDistribusi,
+        tunaiBarangKirim,
+        tagihanMasukCash,
+        totalSetorCash,
+        totalBiayaOperasionalGajiKasbon,
+        totalKasKeluarCash,
+        saldoFisikCash,
+        transferMasukAdminCabang,
+        transferMasukOwnerPwt,
+        totalSetorTransferAdmin,
+        saldoRekeningAdminCabang,
+        totalSetorTransferAll: recapTotals.setorTransfer,
+      },
+      dailyRecap,
+      recapTotals,
+      rows,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Gagal memuat data kas gudang';
+    return NextResponse.json({ ok: false, error: msg }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+
+  try {
+    const body = await req.json();
+    const cab = resolveAllowedCabang(session, body.cabang);
+    const targetCab = cab === 'ALL' ? 'PURWOKERTO' : cab;
+
+    const tanggal = normalizeDateISO(body.tanggal);
+    const kategori = String(body.kategori || 'OPERASIONAL').trim().toUpperCase();
+    const jenis = kategori === 'SETOR_CASH' || kategori === 'SETOR_TRANSFER' ? 'SETOR' : 'KELUAR';
+    const uraian = String(body.uraian || '').trim();
+    const nominal = parseNum(body.nominal);
+
+    if (!tanggal || !uraian || nominal <= 0) {
+      return NextResponse.json(
+        { ok: false, error: 'Tanggal, uraian, dan nominal (> 0) wajib diisi.' },
+        { status: 400 }
+      );
+    }
+
+    await db.execute({
+      sql: `INSERT INTO kas_gudang (cabang, tanggal, jenis, kategori, uraian, nominal, admin)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [targetCab, tanggal, jenis, kategori, uraian, nominal, session.nama],
+    });
+
+    return NextResponse.json({ ok: true, message: 'Mutasi kas / setoran berhasil dicatat.' });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Gagal menyimpan kas';
+    return NextResponse.json({ ok: false, error: msg }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: Request) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+
+  try {
+    const { searchParams } = new URL(req.url);
+    const id = Number(searchParams.get('id') || 0);
+    if (!id) return NextResponse.json({ ok: false, error: 'ID transaksi tidak valid.' }, { status: 400 });
+
+    await db.execute({ sql: 'DELETE FROM kas_gudang WHERE id = ?', args: [id] });
+    return NextResponse.json({ ok: true, message: 'Mutasi kas dihapus.' });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Gagal menghapus kas';
+    return NextResponse.json({ ok: false, error: msg }, { status: 500 });
+  }
+}
