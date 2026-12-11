@@ -24,6 +24,15 @@ async function ensureLaporanTables() {
         catatan TEXT DEFAULT '',
         updated_at TEXT DEFAULT ''
       )`,
+      `CREATE TABLE IF NOT EXISTS laporan_penyesuaian_harian (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        cabang TEXT NOT NULL,
+        tanggal TEXT NOT NULL,
+        kategori TEXT DEFAULT 'PENYESUAIAN',
+        nominal REAL NOT NULL DEFAULT 0,
+        keterangan TEXT DEFAULT '',
+        created_at TEXT DEFAULT ''
+      )`,
       `CREATE TABLE IF NOT EXISTS kas_penampung (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         tanggal TEXT NOT NULL,
@@ -47,6 +56,7 @@ async function getBarangKirimCols() {
     if (cols.size === 0) return null;
     return {
       tglBrg: cols.has('tgl_barang') ? 'tgl_barang' : 'tgl_brg',
+      colyCol: cols.has('coly') ? 'coly' : cols.has('koli') ? 'koli' : '0',
       hasBayar: cols.has('bayar'),
     };
   } catch {
@@ -72,12 +82,12 @@ export async function GET(req: Request) {
   const distSql =
     cab === 'ALL'
       ? `SELECT d.cabang, d.tanggal, d.no_resi, d.tunai, d.tujuan_nom, d.va, d.bayar, d.bbm, d.lb, d.lain_lain,
-                m.tgl_masuk, m.kg, m.m3, m.tunai AS m_tunai, m.tujuan_nom AS m_tujuan, m.va AS m_va
+                m.tgl_masuk, m.coly, m.kg, m.m3, m.tunai AS m_tunai, m.tujuan_nom AS m_tujuan, m.va AS m_va
          FROM distribusi d
          LEFT JOIN manifes_terima m ON d.no_resi = m.no_resi
          WHERE substr(d.tanggal, 1, 7) = ?`
       : `SELECT d.cabang, d.tanggal, d.no_resi, d.tunai, d.tujuan_nom, d.va, d.bayar, d.bbm, d.lb, d.lain_lain,
-                m.tgl_masuk, m.kg, m.m3, m.tunai AS m_tunai, m.tujuan_nom AS m_tujuan, m.va AS m_va
+                m.tgl_masuk, m.coly, m.kg, m.m3, m.tunai AS m_tunai, m.tujuan_nom AS m_tujuan, m.va AS m_va
          FROM distribusi d
          LEFT JOIN manifes_terima m ON d.no_resi = m.no_resi
          WHERE d.cabang = ? AND substr(d.tanggal, 1, 7) = ?`;
@@ -93,10 +103,10 @@ export async function GET(req: Request) {
   if (bkCols) {
     const krmSql =
       cab === 'ALL'
-        ? `SELECT cabang, ${bkCols.tglBrg} AS tanggal, kg, m3, tunai, tujuan_nom, va, ${
+        ? `SELECT cabang, ${bkCols.tglBrg} AS tanggal, ${bkCols.colyCol} AS coly, kg, m3, tunai, tujuan_nom, va, ${
             bkCols.hasBayar ? 'bayar' : "'LUNAS' AS bayar"
           } FROM barang_kirim WHERE substr(${bkCols.tglBrg}, 1, 7) = ?`
-        : `SELECT cabang, ${bkCols.tglBrg} AS tanggal, kg, m3, tunai, tujuan_nom, va, ${
+        : `SELECT cabang, ${bkCols.tglBrg} AS tanggal, ${bkCols.colyCol} AS coly, kg, m3, tunai, tujuan_nom, va, ${
             bkCols.hasBayar ? 'bayar' : "'LUNAS' AS bayar"
           } FROM barang_kirim WHERE cabang = ? AND substr(${bkCols.tglBrg}, 1, 7) = ?`;
 
@@ -107,7 +117,7 @@ export async function GET(req: Request) {
     krmRows = krmRes.rows;
   }
 
-  // 3. Ambil mutasi kas gudang (untuk rekap biaya & setoran cabang ke penampung)
+  // 3. Ambil mutasi kas gudang
   const kasSql =
     cab === 'ALL'
       ? `SELECT cabang, tanggal, jenis, kategori, nominal FROM kas_gudang WHERE substr(tanggal, 1, 7) = ?`
@@ -118,7 +128,7 @@ export async function GET(req: Request) {
     args: cab === 'ALL' ? [bulan] : [cab, bulan],
   });
 
-  // 4. Ambil Setor Pusat (Transfer) yang dicatat manual oleh Accounting di Kas Penampung
+  // 4. Ambil Setor Pusat (Transfer) dari Kas Penampung
   const setorPusatSql =
     cab === 'ALL'
       ? `SELECT tanggal, cabang_terkait, nominal FROM kas_penampung
@@ -132,7 +142,18 @@ export async function GET(req: Request) {
     args: cab === 'ALL' ? [bulan] : [bulan, cab],
   });
 
-  // 5. Ambil data penyesuaian bulanan
+  // 5. Ambil penyesuaian harian
+  const adjDailySql =
+    cab === 'ALL'
+      ? `SELECT id, cabang, tanggal, kategori, nominal, keterangan FROM laporan_penyesuaian_harian WHERE substr(tanggal, 1, 7) = ? ORDER BY tanggal ASC, id ASC`
+      : `SELECT id, cabang, tanggal, kategori, nominal, keterangan FROM laporan_penyesuaian_harian WHERE cabang = ? AND substr(tanggal, 1, 7) = ? ORDER BY tanggal ASC, id ASC`;
+
+  const adjDailyRes = await db.execute({
+    sql: adjDailySql,
+    args: cab === 'ALL' ? [bulan] : [cab, bulan],
+  });
+
+  // 6. Ambil data penyesuaian bulanan lama (jika masih ada)
   const adjSql =
     cab === 'ALL'
       ? `SELECT * FROM laporan_bulanan_adj WHERE bulan = ?`
@@ -159,11 +180,6 @@ export async function GET(req: Request) {
     adjTotals.cicilanKendaraan += Number(r.cicilan_kendaraan || 0);
     adjTotals.klaimBarang += Number(r.klaim_barang || 0);
     adjTotals.penyesuaianLain += Number(r.penyesuaian_lain || 0);
-    if (String(r.catatan || '').trim()) {
-      adjTotals.catatan = adjTotals.catatan
-        ? `${adjTotals.catatan}; ${String(r.cabang)}: ${String(r.catatan)}`
-        : String(r.catatan);
-    }
   });
 
   // Kerangka harian 01 s/d akhir bulan
@@ -189,6 +205,9 @@ export async function GET(req: Request) {
       kirimTotal: 0,
       feeTerima: 0,
       feeKirim: 0,
+      penyesuaianNominal: 0,
+      penyesuaianKetList: [] as string[],
+      penyesuaianItems: [] as any[],
       kewajibanSetor: 0,
       estimasiSetorH4: 0,
       setorPusatTransfer: 0,
@@ -210,6 +229,7 @@ export async function GET(req: Request) {
       omzetKirim: 0,
       feeKirim: 0,
       tunaiKirim: 0,
+      penyesuaianNominal: 0,
       kewajibanSetor: 0,
       setorTransfer: 0,
       setorCash: 0,
@@ -217,11 +237,15 @@ export async function GET(req: Request) {
     };
   });
 
+  const volTerima = { resi: 0, coly: 0, kg: 0, m3: 0 };
+  const volKirim = { resi: 0, coly: 0, kg: 0, m3: 0 };
+
   // A. Proses Distribusi (Barang Terima Terkirim)
   distRes.rows.forEach((r) => {
     const c = String(r.cabang || '').toUpperCase();
     const tglKirim = String(r.tanggal || '').slice(0, 10);
     const tglMasuk = String(r.tgl_masuk || '');
+    const coly = Number(r.coly || 0);
     const kg = Number(r.kg || 0);
     const m3 = Number(r.m3 || 0);
     const beratEq = kg + m3 * 250;
@@ -231,6 +255,11 @@ export async function GET(req: Request) {
     const va = Number(r.va || r.m_va || 0);
     const bayar = String(r.bayar || '').toUpperCase();
 
+    volTerima.resi += 1;
+    volTerima.coly += coly;
+    volTerima.kg += kg;
+    volTerima.m3 += m3;
+
     let feeT = 0;
     let lt = 1;
     if (tglMasuk) {
@@ -238,7 +267,6 @@ export async function GET(req: Request) {
       feeT = hitungFeeBarangTerima(kg, m3, lt, String(r.no_resi || ''));
     }
 
-    // Kewajiban setor riil dari barang terima = Tujuan (COD) - Fee Terima
     const kewajibanRow = tujuan - feeT;
 
     if (rekapMap[c]) {
@@ -269,6 +297,7 @@ export async function GET(req: Request) {
   krmRows.forEach((r) => {
     const c = String(r.cabang || '').toUpperCase();
     const tgl = String(r.tanggal || '').slice(0, 10);
+    const coly = Number(r.coly || 0);
     const kg = Number(r.kg || 0);
     const m3 = Number(r.m3 || 0);
     const tunai = Number(r.tunai || 0);
@@ -276,9 +305,12 @@ export async function GET(req: Request) {
     const va = Number(r.va || 0);
     const omzetRow = tunai + tujuan + va;
     const feeK = hitungFeeBarangKirim(kg, m3);
-
-    // Kewajiban setor riil dari barang kirim = Tunai Kirim - Fee Kirim
     const kewajibanRow = tunai - feeK;
+
+    volKirim.resi += 1;
+    volKirim.coly += coly;
+    volKirim.kg += kg;
+    volKirim.m3 += m3;
 
     if (rekapMap[c]) {
       const row = rekapMap[c];
@@ -301,7 +333,43 @@ export async function GET(req: Request) {
     }
   });
 
-  // C. Proses Kas Gudang (biaya operasional & setoran cabang ke penampung)
+  // C. Proses Penyesuaian Harian -> Dijumlahkan ke dalam Kewajiban Setor
+  adjDailyRes.rows.forEach((r) => {
+    const c = String(r.cabang || '').toUpperCase();
+    const tgl = String(r.tanggal || '').slice(0, 10);
+    const nom = Number(r.nominal || 0);
+    const kat = String(r.kategori || '').trim();
+    const ket = String(r.keterangan || '').trim();
+    const label = [
+      cab === 'ALL' ? `[${c}]` : '',
+      kat && kat !== 'PENYESUAIAN' ? kat : '',
+      ket,
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    if (rekapMap[c]) {
+      rekapMap[c].penyesuaianNominal += nom;
+      rekapMap[c].kewajibanSetor += nom;
+    }
+
+    if (dailyMap[tgl]) {
+      const d = dailyMap[tgl];
+      d.penyesuaianNominal += nom;
+      d.kewajibanSetor += nom;
+      if (label) d.penyesuaianKetList.push(label);
+      d.penyesuaianItems.push({
+        id: Number(r.id),
+        cabang: c,
+        tanggal: tgl,
+        kategori: kat,
+        nominal: nom,
+        keterangan: ket,
+      });
+    }
+  });
+
+  // D. Proses Kas Gudang
   kasRes.rows.forEach((r) => {
     const c = String(r.cabang || '').toUpperCase();
     const jenis = String(r.jenis || '').toUpperCase();
@@ -314,7 +382,7 @@ export async function GET(req: Request) {
     }
   });
 
-  // D. Proses Setor Pusat (Transfer) murni dari input manual Kas Penampung
+  // E. Proses Setor Pusat (Transfer)
   setorPusatRes.rows.forEach((r) => {
     const tgl = String(r.tanggal || '').slice(0, 10);
     const cabTerkait = String(r.cabang_terkait || 'ALL').toUpperCase();
@@ -328,8 +396,12 @@ export async function GET(req: Request) {
     }
   });
 
-  // E. Hitung Estimasi Setor H+4 pada tabel harian
-  const dailyRows = Object.values(dailyMap);
+  // F. Hitung Estimasi Setor H+4 pada tabel harian
+  const dailyRows = Object.values(dailyMap).map((d: any) => ({
+    ...d,
+    penyesuaianKeterangan: d.penyesuaianKetList.join('; '),
+  }));
+
   for (let i = 0; i < dailyRows.length; i++) {
     if (i >= 4) {
       dailyRows[i].estimasiSetorH4 = dailyRows[i - 4].kewajibanSetor;
@@ -348,6 +420,7 @@ export async function GET(req: Request) {
       kirimTotal: acc.kirimTotal + d.kirimTotal,
       feeTerima: acc.feeTerima + d.feeTerima,
       feeKirim: acc.feeKirim + d.feeKirim,
+      penyesuaianNominal: acc.penyesuaianNominal + d.penyesuaianNominal,
       kewajibanSetor: acc.kewajibanSetor + d.kewajibanSetor,
       estimasiSetorH4: acc.estimasiSetorH4 + d.estimasiSetorH4,
       setorPusatTransfer: acc.setorPusatTransfer + d.setorPusatTransfer,
@@ -363,6 +436,7 @@ export async function GET(req: Request) {
       kirimTotal: 0,
       feeTerima: 0,
       feeKirim: 0,
+      penyesuaianNominal: 0,
       kewajibanSetor: 0,
       estimasiSetorH4: 0,
       setorPusatTransfer: 0,
@@ -374,7 +448,6 @@ export async function GET(req: Request) {
     rataLt: x.resiTerimaSelesai > 0 ? Number((x.totalLt / x.resiTerimaSelesai).toFixed(2)) : 0,
   }));
 
-  // Rekonsiliasi Bulanan Bersih
   const totalPendapatanBruto = dailyTotals.terimaTotal + dailyTotals.kirimTotal;
   const totalFeeCabang = dailyTotals.feeTerima + dailyTotals.feeKirim;
   const totalSetorTransfer = dailyTotals.setorPusatTransfer;
@@ -397,12 +470,15 @@ export async function GET(req: Request) {
     summaryPerCabang,
     reconciliation: {
       ...adjTotals,
+      volTerima,
+      volKirim,
       omsetTerima: dailyTotals.terimaTotal,
       omsetKirim: dailyTotals.kirimTotal,
       totalPendapatanBruto,
       feeTerima: dailyTotals.feeTerima,
       feeKirim: dailyTotals.feeKirim,
       totalFeeCabang,
+      penyesuaianNominal: dailyTotals.penyesuaianNominal,
       kewajibanSetorRiil: dailyTotals.kewajibanSetor,
       totalSetorTransfer,
       saldoAkhirBulan,
@@ -419,6 +495,49 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
+    const action = String(body.action || 'ADD_DAILY_ADJ').toUpperCase();
+    const nowWib = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
+
+    if (action === 'DELETE_DAILY_ADJ') {
+      const id = Number(body.id || 0);
+      if (!id) return NextResponse.json({ ok: false, error: 'ID tidak valid.' }, { status: 400 });
+
+      await db.execute({
+        sql: `DELETE FROM laporan_penyesuaian_harian WHERE id = ?`,
+        args: [id],
+      });
+      return NextResponse.json({ ok: true, message: 'Item penyesuaian berhasil dihapus.' });
+    }
+
+    if (action === 'ADD_DAILY_ADJ') {
+      const cab = resolveAllowedCabang(session, body.cabang);
+      const targetCab = cab === 'ALL' ? 'PURWOKERTO' : cab;
+      const tanggal = String(body.tanggal || '').trim();
+      const kategori = String(body.kategori || 'ORDER ATK').trim().toUpperCase();
+      const nominal = parseNum(body.nominal);
+      const keterangan = String(body.keterangan || '').trim();
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
+        return NextResponse.json({ ok: false, error: 'Tanggal penyesuaian tidak valid.' }, { status: 400 });
+      }
+      if (nominal === 0) {
+        return NextResponse.json({ ok: false, error: 'Nominal penyesuaian tidak boleh 0.' }, { status: 400 });
+      }
+
+      await db.execute({
+        sql: `INSERT INTO laporan_penyesuaian_harian
+              (cabang, tanggal, kategori, nominal, keterangan, created_at)
+              VALUES (?, ?, ?, ?, ?, ?)`,
+        args: [targetCab, tanggal, kategori, nominal, keterangan, nowWib],
+      });
+
+      return NextResponse.json({
+        ok: true,
+        message: `Penyesuaian ${kategori} (${targetCab} • ${tanggal}) berhasil ditambahkan.`,
+      });
+    }
+
+    // Fallback simpan penyesuaian bulanan lama
     const cab = resolveAllowedCabang(session, body.cabang);
     const targetCab = cab === 'ALL' ? 'PURWOKERTO' : cab;
     const bulan = String(body.bulan || '').trim();
@@ -426,8 +545,6 @@ export async function POST(req: Request) {
     if (!/^\d{4}-\d{2}$/.test(bulan)) {
       return NextResponse.json({ ok: false, error: 'Format bulan tidak valid.' }, { status: 400 });
     }
-
-    const nowWib = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
 
     await db.batch(
       [
@@ -461,7 +578,7 @@ export async function POST(req: Request) {
       message: `Penyesuaian Laporan Bulanan (${targetCab} • ${bulan}) berhasil disimpan.`,
     });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Gagal menyimpan penyesuaian laporan bulanan';
+    const msg = err instanceof Error ? err.message : 'Gagal menyimpan penyesuaian laporan';
     return NextResponse.json({ ok: false, error: msg }, { status: 500 });
   }
 }

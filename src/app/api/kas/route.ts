@@ -3,6 +3,19 @@ import { db } from '@/lib/db';
 import { getSession, resolveAllowedCabang } from '@/lib/auth';
 import { formatDateID, normalizeDateISO, parseNum } from '@/lib/business-rules';
 
+async function ensureKasTables() {
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS kas_saldo_aktual (
+      cabang TEXT NOT NULL,
+      tanggal TEXT NOT NULL,
+      nominal REAL NOT NULL DEFAULT 0,
+      updated_by TEXT DEFAULT '',
+      updated_at TEXT DEFAULT '',
+      PRIMARY KEY (cabang, tanggal)
+    )
+  `);
+}
+
 async function getBarangKirimCols() {
   try {
     const info = await db.execute(`PRAGMA table_info(barang_kirim)`);
@@ -21,6 +34,8 @@ export async function GET(req: Request) {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+
+    await ensureKasTables();
 
     const { searchParams } = new URL(req.url);
     const cab = resolveAllowedCabang(session, searchParams.get('cabang'));
@@ -73,6 +88,17 @@ export async function GET(req: Request) {
       args,
     });
 
+    // 5. Data Saldo Aktual Cash fisik per tanggal dari Turso
+    const saldoAktualRes = await db.execute({
+      sql: `SELECT tanggal, SUM(nominal) AS nominal FROM kas_saldo_aktual ${whereSql} GROUP BY tanggal`,
+      args,
+    });
+    const saldoAktualMap: Record<string, number> = {};
+    for (const r of saldoAktualRes.rows) {
+      const tgl = String(r.tanggal || '').slice(0, 10);
+      if (tgl) saldoAktualMap[tgl] = Number(r.nominal || 0);
+    }
+
     // Kerangka rekap tanggal 01 s/d akhir bulan
     const [yrStr, moStr] = bulan.split('-');
     const year = Number(yrStr);
@@ -115,8 +141,8 @@ export async function GET(req: Request) {
     }
 
     let setoranDistribusi = 0;
-    let transferMasukAdminCabang = 0; // Khusus 5 cabang non-Purwokerto
-    let transferMasukOwnerPwt = 0;    // Khusus Purwokerto (langsung ke rekening Owner)
+    let transferMasukAdminCabang = 0;
+    let transferMasukOwnerPwt = 0;
 
     // A. Akumulasi Distribusi
     for (const r of distRes.rows) {
@@ -190,7 +216,7 @@ export async function GET(req: Request) {
       }
     }
 
-    // D. Akumulasi Mutasi Kas Keluar & Setoran (SETOR_CASH, SETOR_TRANSFER, OPERASIONAL, GAJI, KASBON, DLL)
+    // D. Akumulasi Mutasi Kas Keluar & Setoran
     let totalSetorCash = 0;
     let totalSetorTransferAdmin = 0;
     let totalBiayaOperasionalGajiKasbon = 0;
@@ -251,11 +277,8 @@ export async function GET(req: Request) {
       }
     );
 
-    // Saldo Fisik Cash Gudang = (Net Setoran Distribusi + Lokalan Tunai + Tagihan Masuk Cash) - (Setor Cash + Operasional/Gaji/Kasbon)
     const totalKasKeluarCash = totalSetorCash + totalBiayaOperasionalGajiKasbon;
     const saldoFisikCash = setoranDistribusi + tunaiBarangKirim + tagihanMasukCash - totalKasKeluarCash;
-
-    // Saldo Rekening Admin Cabang (Non-Purwokerto) = Transfer Masuk ke Admin Cabang - Setor Transfer yang sudah disetor
     const saldoRekeningAdminCabang = Math.max(0, transferMasukAdminCabang - totalSetorTransferAdmin);
 
     return NextResponse.json({
@@ -275,6 +298,7 @@ export async function GET(req: Request) {
         saldoRekeningAdminCabang,
         totalSetorTransferAll: recapTotals.setorTransfer,
       },
+      saldoAktualMap,
       dailyRecap,
       recapTotals,
       rows,
@@ -289,10 +313,48 @@ export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
 
+  await ensureKasTables();
+
   try {
     const body = await req.json();
+    const action = String(body.action || '').toUpperCase();
     const cab = resolveAllowedCabang(session, body.cabang);
     const targetCab = cab === 'ALL' ? 'PURWOKERTO' : cab;
+
+    // Aksi baru: Simpan / Hapus Saldo Aktual Cash fisik ke Turso
+    if (action === 'SIMPAN_SALDO_AKTUAL') {
+      const tanggal = normalizeDateISO(body.tanggal);
+      if (!tanggal) {
+        return NextResponse.json({ ok: false, error: 'Tanggal saldo aktual tidak valid.' }, { status: 400 });
+      }
+
+      const rawVal = String(body.nominal ?? '').trim();
+      const nowWib = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
+
+      if (rawVal === '') {
+        await db.execute({
+          sql: `DELETE FROM kas_saldo_aktual WHERE cabang = ? AND tanggal = ?`,
+          args: [targetCab, tanggal],
+        });
+        return NextResponse.json({ ok: true, message: 'Saldo aktual cash dikosongkan.' });
+      }
+
+      const nominal = parseNum(rawVal);
+      await db.execute({
+        sql: `INSERT INTO kas_saldo_aktual (cabang, tanggal, nominal, updated_by, updated_at)
+              VALUES (?, ?, ?, ?, ?)
+              ON CONFLICT(cabang, tanggal) DO UPDATE SET
+                nominal = excluded.nominal,
+                updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at`,
+        args: [targetCab, tanggal, nominal, session.nama, nowWib],
+      });
+
+      return NextResponse.json({
+        ok: true,
+        message: `Saldo aktual cash (${targetCab} • ${tanggal}) tersimpan ke database.`,
+      });
+    }
 
     const tanggal = normalizeDateISO(body.tanggal);
     const kategori = String(body.kategori || 'OPERASIONAL').trim().toUpperCase();

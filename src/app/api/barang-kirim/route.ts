@@ -94,14 +94,12 @@ async function getBarangKirimSchema(): Promise<BkCols> {
   const info = await db.execute(`PRAGMA table_info(barang_kirim)`);
   const existing = new Set(info.rows.map((r) => String(r.name || '').toLowerCase()));
 
-  // Tambahkan kolom yang benar-benar belum ada
   const requiredAdditions: [string, string][] = [
     ['bayar', "TEXT DEFAULT ''"],
     ['keterangan', "TEXT DEFAULT ''"],
     ['created_by', "TEXT DEFAULT ''"],
   ];
 
-  // Jika belum ada tgl_barang maupun tgl_brg, tambahkan tgl_brg
   if (!existing.has('tgl_barang') && !existing.has('tgl_brg')) {
     requiredAdditions.push(['tgl_brg', "TEXT DEFAULT ''"]);
   }
@@ -120,13 +118,21 @@ async function getBarangKirimSchema(): Promise<BkCols> {
     }
   }
 
-  return {
+  const cols = {
     tglBrg: existing.has('tgl_barang') ? 'tgl_barang' : 'tgl_brg',
     tglBrkt: existing.has('tgl_berangkat') ? 'tgl_berangkat' : 'tgl_brkt',
     resi: existing.has('no_resi') ? 'no_resi' : 'resi',
     coly: existing.has('coly') ? 'coly' : existing.has('partai') ? 'partai' : 'koli',
     ket: existing.has('keterangan') ? 'keterangan' : 'ket',
   };
+
+  try {
+    await db.execute(`CREATE INDEX IF NOT EXISTS idx_bk_cab_tgl ON barang_kirim(cabang, ${cols.tglBrg})`);
+  } catch {
+    // Abaikan jika index sudah ada
+  }
+
+  return cols;
 }
 
 export async function GET(req: NextRequest) {
@@ -136,14 +142,40 @@ export async function GET(req: NextRequest) {
 
     const cols = await getBarangKirimSchema();
     const cabang = resolveCabang(user, req.nextUrl.searchParams.get('cabang'));
+    const startDate = normalizeDateISO(req.nextUrl.searchParams.get('startDate'));
+    const endDate = normalizeDateISO(req.nextUrl.searchParams.get('endDate'));
+    const q = String(req.nextUrl.searchParams.get('q') || '').trim().toUpperCase();
+    const page = Math.max(1, Number(req.nextUrl.searchParams.get('page') || 1));
+    const pageSize = Math.min(200, Math.max(10, Number(req.nextUrl.searchParams.get('pageSize') || 50)));
 
-    const res =
-      cabang === 'ALL'
-        ? await db.execute(`SELECT * FROM barang_kirim ORDER BY ${cols.tglBrg} DESC, id DESC LIMIT 1000`)
-        : await db.execute({
-            sql: `SELECT * FROM barang_kirim WHERE cabang = ? ORDER BY ${cols.tglBrg} DESC, id DESC LIMIT 1000`,
-            args: [cabang],
-          });
+    const conds: string[] = [];
+    const args: (string | number)[] = [];
+
+    if (cabang !== 'ALL') {
+      conds.push('cabang = ?');
+      args.push(cabang);
+    }
+    if (startDate) {
+      conds.push(`substr(${cols.tglBrg}, 1, 10) >= ?`);
+      args.push(startDate);
+    }
+    if (endDate) {
+      conds.push(`substr(${cols.tglBrg}, 1, 10) <= ?`);
+      args.push(endDate);
+    }
+    if (q) {
+      conds.push(
+        `(UPPER(${cols.resi}) LIKE ? OR UPPER(pengirim) LIKE ? OR UPPER(penerima) LIKE ? OR UPPER(tujuan) LIKE ?)`
+      );
+      const likeQ = `%${q}%`;
+      args.push(likeQ, likeQ, likeQ, likeQ);
+    }
+
+    const whereClause = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+    const res = await db.execute({
+      sql: `SELECT * FROM barang_kirim ${whereClause} ORDER BY ${cols.tglBrg} DESC, id DESC`,
+      args,
+    });
 
     let totalTunaiLunas = 0;
     let totalTunaiTagihan = 0;
@@ -155,7 +187,7 @@ export async function GET(req: NextRequest) {
     let totalM3 = 0;
     let totalFeeKirim = 0;
 
-    const rows = res.rows.map((r) => {
+    const allMapped = res.rows.map((r) => {
       const tunai = Number(r.tunai || 0);
       const tujuanNom = Number(r.tujuan_nom || 0);
       const va = Number(r.va || 0);
@@ -203,11 +235,23 @@ export async function GET(req: NextRequest) {
       };
     });
 
+    const totalRows = allMapped.length;
+    const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+    const safePage = Math.min(page, totalPages);
+    const startIdx = (safePage - 1) * pageSize;
+    const pagedRows = allMapped.slice(startIdx, startIdx + pageSize);
+
     return NextResponse.json({
       ok: true,
-      rows,
+      rows: pagedRows,
+      pagination: {
+        page: safePage,
+        pageSize,
+        totalRows,
+        totalPages,
+      },
       summary: {
-        totalResi: rows.length,
+        totalResi: totalRows,
         totalColy,
         totalKg,
         totalM3,
@@ -217,6 +261,8 @@ export async function GET(req: NextRequest) {
         totalTujuan,
         totalVa,
         totalFeeKirim,
+        totalOmsetKirim:
+          totalTunaiLunas + totalTunaiTagihan + totalTunaiTransfer + totalTujuan + totalVa,
       },
     });
   } catch (err: any) {

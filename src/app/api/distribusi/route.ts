@@ -10,20 +10,45 @@ import {
   parseNum,
 } from '@/lib/business-rules';
 
+async function ensureDistIndexes() {
+  try {
+    await db.batch(
+      [
+        `CREATE INDEX IF NOT EXISTS idx_dist_cab_tgl ON distribusi(cabang, tanggal)`,
+        `CREATE INDEX IF NOT EXISTS idx_dist_resi ON distribusi(no_resi)`,
+        `CREATE INDEX IF NOT EXISTS idx_manifes_resi ON manifes_terima(no_resi)`,
+      ],
+      'write'
+    );
+  } catch {
+    // Abaikan jika index sudah ada
+  }
+}
+
 export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
 
+  await ensureDistIndexes();
+
   const { searchParams } = new URL(req.url);
   const cab = resolveAllowedCabang(session, searchParams.get('cabang'));
+  const startDate = normalizeDateISO(searchParams.get('startDate'));
+  const endDate = normalizeDateISO(searchParams.get('endDate'));
+  const q = String(searchParams.get('q') || '').trim().toUpperCase();
+  const requireFilter = searchParams.get('requireFilter') === '1';
+  const page = Math.max(1, Number(searchParams.get('page') || 1));
+  const pageSize = Math.min(200, Math.max(10, Number(searchParams.get('pageSize') || 50)));
 
   const sql =
     cab === 'ALL'
-      ? `SELECT d.*, m.tgl_masuk, m.kg, m.m3, m.penerima AS penerima_manifes, m.pengirim AS pengirim_manifes
+      ? `SELECT d.*, m.tgl_masuk, m.kg, m.m3, m.penerima AS penerima_manifes, m.pengirim AS pengirim_manifes,
+                m.tunai AS m_tunai, m.tujuan_nom AS m_tujuan, m.va AS m_va
          FROM distribusi d
          LEFT JOIN manifes_terima m ON d.no_resi = m.no_resi
          ORDER BY d.tanggal DESC, d.id DESC`
-      : `SELECT d.*, m.tgl_masuk, m.kg, m.m3, m.penerima AS penerima_manifes, m.pengirim AS pengirim_manifes
+      : `SELECT d.*, m.tgl_masuk, m.kg, m.m3, m.penerima AS penerima_manifes, m.pengirim AS pengirim_manifes,
+                m.tunai AS m_tunai, m.tujuan_nom AS m_tujuan, m.va AS m_va
          FROM distribusi d
          LEFT JOIN manifes_terima m ON d.no_resi = m.no_resi
          WHERE d.cabang = ?
@@ -34,14 +59,14 @@ export async function GET(req: Request) {
     args: cab === 'ALL' ? [] : [cab],
   });
 
-  const rows: Record<string, unknown>[] = [];
+  const allItems: any[] = [];
   const suratMap: Record<string, any> = {};
   const sopirMap: Record<string, any> = {};
 
   result.rows.forEach((r) => {
-    const tglKirimISO = String(r.tanggal || '');
+    const tglKirimISO = String(r.tanggal || '').slice(0, 10);
     const tglKirimID = formatDateID(tglKirimISO);
-    const tglMasukISO = String(r.tgl_masuk || '');
+    const tglMasukISO = String(r.tgl_masuk || '').slice(0, 10);
     const tglMasukID = tglMasukISO ? formatDateID(tglMasukISO) : '-';
 
     const resi = String(r.no_resi || '');
@@ -52,7 +77,9 @@ export async function GET(req: Request) {
       ? hitungFeeBarangTerima(Number(r.kg || 0), Number(r.m3 || 0), ltHitung, resi)
       : 0;
 
-    const tujuanNom = Number(r.tujuan_nom || 0);
+    const tunaiNom = Number(r.tunai || r.m_tunai || 0);
+    const tujuanNom = Number(r.tujuan_nom || r.m_tujuan || 0);
+    const vaNom = Number(r.va || r.m_va || 0);
     const bayar = String(r.bayar || '').toUpperCase();
     const bbm = Number(r.bbm || 0);
     const lb = Number(r.lb || 0);
@@ -66,7 +93,7 @@ export async function GET(req: Request) {
       noSurat,
       tglMasuk: tglMasukID,
       tanggal: tglKirimID,
-      tanggalISO: String(r.tanggal || ''),
+      tanggalISO: tglKirimISO,
       resi,
       pengirim: String(r.pengirim_manifes || r.pengirim || ''),
       penerima: String(r.penerima_manifes || r.penerima || ''),
@@ -75,9 +102,9 @@ export async function GET(req: Request) {
       kg: Number(r.kg || 0),
       m3: Number(r.m3 || 0),
       muat: String(r.muat || ''),
-      tunai: Number(r.tunai || 0),
+      tunai: tunaiNom,
       tujuanNominal: tujuanNom,
-      va: Number(r.va || 0),
+      va: vaNom,
       penerimaAktual: String(r.penerima_aktual || ''),
       ltHitung,
       persenFee: pctFee,
@@ -92,14 +119,14 @@ export async function GET(req: Request) {
       bbm,
       lb,
     };
-    rows.push(item);
+    allItems.push(item);
 
     // 1. Kelompokkan per Surat Jalan
     if (!suratMap[noSurat]) {
       suratMap[noSurat] = {
         noSurat,
-        tanggal: formatDateID(String(r.tanggal || '')),
-        tanggalISO: String(r.tanggal || ''),
+        tanggal: tglKirimID,
+        tanggalISO: tglKirimISO,
         sopir,
         kenek: String(r.kenek || ''),
         totalTujuanBruto: 0,
@@ -117,8 +144,8 @@ export async function GET(req: Request) {
     const sm = suratMap[noSurat];
     sm.resiList.push({
       id: Number(r.id),
-      tanggal: formatDateID(String(r.tanggal || '')),
-      tanggalISO: String(r.tanggal || ''),
+      tanggal: tglKirimID,
+      tanggalISO: tglKirimISO,
       sopir,
       resi,
       penerimaAktual: item.penerimaAktual,
@@ -166,6 +193,58 @@ export async function GET(req: Request) {
     sp.lainLain += lainLain;
   });
 
+  // Filter data berdasarkan rentang tanggal & kata kunci pencarian
+  const hasActiveFilter = Boolean(startDate || endDate || q);
+  const filteredItems = allItems.filter((it) => {
+    if (startDate && it.tanggalISO < startDate) return false;
+    if (endDate && it.tanggalISO > endDate) return false;
+    if (q) {
+      const hay = `${it.resi} ${it.penerimaAktual} ${it.penerima} ${it.pengirim} ${it.sopir} ${it.noSurat}`.toUpperCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  // Hitung ringkasan KPI atas dari item yang sesuai filter (atau seluruh cabang jika filter belum diisi)
+  const summarySource = hasActiveFilter ? filteredItems : allItems;
+  const summary = summarySource.reduce(
+    (acc, it) => {
+      acc.totalResi += 1;
+      acc.totalColy += it.koli;
+      acc.totalKg += it.kg;
+      acc.totalM3 += it.m3;
+      acc.totalFeeTerima += it.feeTerima;
+      acc.totalTunai += it.tunai;
+      acc.totalVa += it.va;
+      acc.totalOmset += it.tunai + it.tujuanNominal + it.va;
+      if (it.bayar === 'LUNAS') acc.tujuanLunas += it.tujuanNominal;
+      else if (it.bayar === 'TAGIHAN') acc.tujuanTagihan += it.tujuanNominal;
+      else if (it.bayar === 'TRANSFER') acc.tujuanTransfer += it.tujuanNominal;
+      return acc;
+    },
+    {
+      totalResi: 0,
+      totalColy: 0,
+      totalKg: 0,
+      totalM3: 0,
+      totalFeeTerima: 0,
+      totalTunai: 0,
+      totalVa: 0,
+      totalOmset: 0,
+      tujuanLunas: 0,
+      tujuanTagihan: 0,
+      tujuanTransfer: 0,
+    }
+  );
+
+  // Jika mode requireFilter aktif dan belum ada rentang tanggal / pencarian, jangan kirim baris tabel dulu
+  const effectiveList = requireFilter && !hasActiveFilter ? [] : filteredItems;
+  const totalFiltered = effectiveList.length;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const pagedRows = effectiveList.slice(startIdx, startIdx + pageSize);
+
   const suratList = Object.values(suratMap).map((sm: any) => ({
     ...sm,
     netSetoran: sm.tujuanLunas - sm.bbm + sm.lb + sm.lainLain,
@@ -187,7 +266,20 @@ export async function GET(req: Request) {
       netSetoran: sp.tujuanLunas - sp.bbm + sp.lb + sp.lainLain,
     }));
 
-  return NextResponse.json({ ok: true, rows, suratList, sopirSummary });
+  return NextResponse.json({
+    ok: true,
+    rows: pagedRows,
+    summary,
+    pagination: {
+      page: safePage,
+      pageSize,
+      totalRows: totalFiltered,
+      totalPages,
+      hasActiveFilter,
+    },
+    suratList,
+    sopirSummary,
+  });
 }
 
 export async function POST(req: Request) {
@@ -215,7 +307,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: 'Nama Sopir / AG wajib diisi.' }, { status: 400 });
     }
 
-    // 1. Validasi ketat status & nominal bayar setiap baris
     const invalidBayar: string[] = [];
     for (const it of items) {
       const resi = String(it.resi || '').trim().toUpperCase();
@@ -234,7 +325,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Cek keberadaan resi di manifes_terima & gabungkan jika ada loscheckItems dari modal
     const loscheckItems = Array.isArray(body.loscheckItems) ? body.loscheckItems : [];
     const loscheckMap = new Map<string, any>(
       loscheckItems.map((lc: any) => [String(lc.resi || '').trim().toUpperCase(), lc])
@@ -289,7 +379,6 @@ export async function POST(req: Request) {
       }
     }
 
-    // Jika ada resi loscheck yang belum dilengkapi, kembalikan ke frontend untuk buka modal cepat
     if (missingResis.length > 0) {
       return NextResponse.json({
         ok: false,
@@ -299,7 +388,6 @@ export async function POST(req: Request) {
       });
     }
 
-    // 3. Simpan resi loscheck ke manifes_terima (jika ada) + simpan batch distribusi
     const nowWib = new Date(Date.now() + 7 * 3600 * 1000);
     const stamp = nowWib.toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const noSurat = String(body.noSurat || `SJ-${stamp.slice(0, 8)}-${stamp.slice(8)}`).trim();
@@ -384,7 +472,6 @@ export async function POST(req: Request) {
     });
 
     const batchRes = await db.batch(stmts, 'write');
-    // Hitung baris distribusi yang berhasil masuk (abaikan statement manifes di awal)
     const distStartIdx = loscheckItems.length;
     const inserted = batchRes
       .slice(distStartIdx)

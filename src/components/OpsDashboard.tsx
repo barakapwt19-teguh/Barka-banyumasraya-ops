@@ -242,13 +242,58 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
     hutangAplikasi: '',
     saldoAwal: '',
     orderAtk: '',
-    cicilanKendaraan: '',
-    klaimBarang: '',
+    cicilanKendaraan: '',    
     penyesuaianLain: '',
     catatan: '',
   });
   const [loadingLap, setLoadingLap] = useState(false);
   const [savingLapAdj, setSavingLapAdj] = useState(false);
+  const [lapDailyAdjForm, setLapDailyAdjForm] = useState({
+    tanggal: todayWibISO(),
+    kategori: 'ORDER ATK',
+    nominal: '',
+    keterangan: '',
+  });
+  const [savingDailyAdj, setSavingDailyAdj] = useState(false);
+
+  async function tambahPenyesuaianHarian(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingDailyAdj(true);
+    try {
+      const res = await fetch('/api/laporan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'ADD_DAILY_ADJ',
+          cabang: activeCabang,
+          ...lapDailyAdjForm,
+        }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        alert(data.error || 'Gagal menambah penyesuaian');
+      } else {
+        setLapDailyAdjForm((prev) => ({ ...prev, nominal: '', keterangan: '' }));
+        if (lapDailyAdjForm.tanggal.slice(0, 7) !== lapBulan) {
+          setLapBulan(lapDailyAdjForm.tanggal.slice(0, 7));
+        }
+        await loadLaporan();
+      }
+    } finally {
+      setSavingDailyAdj(false);
+    }
+  }
+
+  async function hapusPenyesuaianHarian(id: number) {
+    if (!confirm('Hapus item penyesuaian ini?')) return;
+    const res = await fetch('/api/laporan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'DELETE_DAILY_ADJ', id }),
+    });
+    const data = await res.json();
+    if (data.ok) await loadLaporan();
+  }
 
   // ================= 10. KAS PENAMPUNG (ACCOUNTING HOLDER) =================
   const [penBulan, setPenBulan] = useState(() => new Date().toISOString().slice(0, 7));
@@ -357,10 +402,82 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
     }
   }, [activeCabang]);
 
+  // State Filter & Paginasi Data Barang Terdistribusi
+  const [distStartDate, setDistStartDate] = useState('');
+  const [distEndDate, setDistEndDate] = useState('');
+  const [distPage, setDistPage] = useState(1);
+  const [distPageSize, setDistPageSize] = useState(50);
+  const [distMeta, setDistMeta] = useState<{
+    summary: {
+      totalResi: number;
+      totalColy: number;
+      totalKg: number;
+      totalM3: number;
+      totalFeeTerima: number;
+      totalTunai: number;
+      totalVa: number;
+      totalOmset: number;
+      tujuanLunas: number;
+      tujuanTagihan: number;
+      tujuanTransfer: number;
+    };
+    pagination: {
+      page: number;
+      pageSize: number;
+      totalRows: number;
+      totalPages: number;
+      hasActiveFilter: boolean;
+    };
+  }>({
+    summary: {
+      totalResi: 0,
+      totalColy: 0,
+      totalKg: 0,
+      totalM3: 0,
+      totalFeeTerima: 0,
+      totalTunai: 0,
+      totalVa: 0,
+      totalOmset: 0,
+      tujuanLunas: 0,
+      tujuanTagihan: 0,
+      tujuanTransfer: 0,
+    },
+    pagination: {
+      page: 1,
+      pageSize: 50,
+      totalRows: 0,
+      totalPages: 1,
+      hasActiveFilter: false,
+    },
+  });
+
+  // State Filter & Paginasi Barang Kirim
+  const [kirimStartDate, setKirimStartDate] = useState('');
+  const [kirimEndDate, setKirimEndDate] = useState('');
+  const [kirimSearch, setKirimSearch] = useState('');
+  const [kirimPage, setKirimPage] = useState(1);
+  const [kirimPageSize, setKirimPageSize] = useState(50);
+  const [kirimPagination, setKirimPagination] = useState({
+    page: 1,
+    pageSize: 50,
+    totalRows: 0,
+    totalPages: 1,
+  });
+
   const loadDistribusi = useCallback(async () => {
     setLoadingDist(true);
     try {
-      const res = await fetch(`/api/distribusi?cabang=${encodeURIComponent(activeCabang)}`);
+      const params = new URLSearchParams({
+        cabang: activeCabang,
+        requireFilter: '1',
+        page: String(distPage),
+        pageSize: String(distPageSize),
+      });
+      if (distStartDate) params.set('startDate', distStartDate);
+      if (distEndDate) params.set('endDate', distEndDate);
+      if (searchDist?.trim()) params.set('q', searchDist.trim());
+
+      const res = await fetch(`/api/distribusi?${params.toString()}`);
       const data = await res.json();
       if (data.ok) {
         setDistData({
@@ -368,28 +485,44 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
           suratList: data.suratList || [],
           sopirSummary: data.sopirSummary || [],
         });
+        if (data.summary || data.pagination) {
+          setDistMeta((prev) => ({
+            summary: data.summary || prev.summary,
+            pagination: data.pagination || prev.pagination,
+          }));
+        }
       }
     } finally {
       setLoadingDist(false);
     }
-  }, [activeCabang]);
+  }, [activeCabang, distStartDate, distEndDate, searchDist, distPage, distPageSize]);
 
   const loadKirim = useCallback(async () => {
     setLoadingKirim(true);
     try {
-      const res = await fetch(`/api/barang-kirim?cabang=${encodeURIComponent(activeCabang)}`);
+      const params = new URLSearchParams({
+        cabang: activeCabang,
+        page: String(kirimPage),
+        pageSize: String(kirimPageSize),
+      });
+      if (kirimStartDate) params.set('startDate', kirimStartDate);
+      if (kirimEndDate) params.set('endDate', kirimEndDate);
+      if (kirimSearch.trim()) params.set('q', kirimSearch.trim());
+
+      const res = await fetch(`/api/barang-kirim?${params.toString()}`);
       const text = await res.text();
       const data = text ? JSON.parse(text) : {};
       if (res.ok && data.ok) {
         setKirimRows(data.rows || []);
         if (data.summary) setKirimSummary(data.summary);
+        if (data.pagination) setKirimPagination(data.pagination);
       }
     } catch (err) {
       console.error('loadKirim error:', err);
     } finally {
       setLoadingKirim(false);
     }
-  }, [activeCabang]);
+  }, [activeCabang, kirimStartDate, kirimEndDate, kirimSearch, kirimPage, kirimPageSize]);
   
   const loadKas = useCallback(async () => {
     setLoadingKas(true);
@@ -405,6 +538,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
           recapTotals: data.recapTotals || {},
           rows: data.rows || [],
         });
+        setSavedSaldoAktualMap(data.saldoAktualMap || {});
       }
     } finally {
       setLoadingKas(false);
@@ -462,8 +596,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
             hutangAplikasi: String(data.reconciliation.hutangAplikasi || 0),
             saldoAwal: String(data.reconciliation.saldoAwal || 0),
             orderAtk: String(data.reconciliation.orderAtk || 0),
-            cicilanKendaraan: String(data.reconciliation.cicilanKendaraan || 0),
-            klaimBarang: String(data.reconciliation.klaimBarang || 0),
+            cicilanKendaraan: String(data.reconciliation.cicilanKendaraan || 0),            
             penyesuaianLain: String(data.reconciliation.penyesuaianLain || 0),
             catatan: String(data.reconciliation.catatan || ''),
           });
@@ -500,6 +633,24 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMenu, activeCabang]);
 
+  // Trigger otomatis saat filter tanggal, pencarian, atau halaman Distribusi berubah
+  useEffect(() => {
+    if (activeMenu !== 'distribusi') return;
+    const timer = setTimeout(() => {
+      loadDistribusi();
+    }, searchDist ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [activeMenu, activeCabang, distStartDate, distEndDate, searchDist, distPage, distPageSize, loadDistribusi]);
+
+  // Trigger otomatis saat filter tanggal, pencarian, atau halaman Barang Kirim berubah
+  useEffect(() => {
+    if (activeMenu !== 'kirim') return;
+    const timer = setTimeout(() => {
+      loadKirim();
+    }, kirimSearch ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [activeMenu, activeCabang, kirimStartDate, kirimEndDate, kirimSearch, kirimPage, kirimPageSize, loadKirim]);
+
   const CabangSelectorCompact = (
     <div className="flex items-center gap-1.5 bg-sky-50 border border-sky-200 px-2 py-1 rounded-lg">
       <span className="text-[10px] font-extrabold text-sky-900">CABANG:</span>
@@ -519,34 +670,45 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
     </div>
   );
 
-  const simpanSaldoAktualHarian = () => {
+  const simpanSaldoAktualHarian = async () => {
+    if (activeCabang === 'ALL') {
+      notify('Pilih salah satu cabang spesifik (bukan SEMUA CABANG) untuk menyimpan Saldo Aktual Cash.', 'err');
+      return;
+    }
     if (saldoAktualCashInput.trim() === '') {
-      alert('Peringatan: Saldo Aktual Cash wajib diisi sebelum disimpan!');
+      notify('Peringatan: Saldo Aktual Cash wajib diisi sebelum disimpan!', 'err');
       return;
     }
     const nominal = Number(saldoAktualCashInput);
     if (Number.isNaN(nominal) || nominal < 0) {
-      alert('Nominal Saldo Aktual Cash tidak valid.');
+      notify('Nominal Saldo Aktual Cash tidak valid.', 'err');
       return;
     }
-    const nextMap = { ...savedSaldoAktualMap, [saldoAktualTgl]: nominal };
-    setSavedSaldoAktualMap(nextMap);
-    try {
-      localStorage.setItem(`baraka_saldo_aktual_${activeCabang}`, JSON.stringify(nextMap));
-    } catch {
-      // ignore storage quota
-    }
-    setSaldoAktualCashInput('');
-  };
 
-  useEffect(() => {
     try {
-      const raw = localStorage.getItem(`baraka_saldo_aktual_${activeCabang}`);
-      setSavedSaldoAktualMap(raw ? JSON.parse(raw) : {});
+      const res = await fetch('/api/kas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'SIMPAN_SALDO_AKTUAL',
+          cabang: activeCabang,
+          tanggal: saldoAktualTgl,
+          nominal,
+        }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        notify(data.error || 'Gagal menyimpan Saldo Aktual Cash ke database.', 'err');
+        return;
+      }
+
+      setSavedSaldoAktualMap((prev) => ({ ...prev, [saldoAktualTgl]: nominal }));
+      setSaldoAktualCashInput('');
+      notify(data.message || 'Saldo Aktual Cash berhasil disimpan ke database.');
     } catch {
-      setSavedSaldoAktualMap({});
+      notify('Terjadi kesalahan jaringan saat menyimpan Saldo Aktual Cash.', 'err');
     }
-  }, [activeCabang]);
+  };
 
   // ================= PARSER SMART PASTE =================
   const parsedManifes = useMemo(() => {
@@ -1531,9 +1693,9 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
         <div className="p-3 border-t border-sky-600/60 space-y-2 overflow-hidden">
           {sidebarOpen && (
             <div className="px-1.5 py-1 rounded-lg bg-sky-900/40">
-              <p className="font-bold text-white truncate">{user.nama}</p>
+              <p className="font-bold text-white truncate">{user?.nama || 'Memuat...'}</p>
               <p className="text-[10px] text-sky-200 truncate">
-                {user.role === 'PUSAT' ? 'Akses Pusat (6 Cabang)' : `Cabang ${user.cabang}`}
+                {user?.role === 'PUSAT' ? 'Akses Pusat (6 Cabang)' : `Cabang ${user?.cabang || '-'}`}
               </p>
             </div>
           )}
@@ -1683,10 +1845,17 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                     PENGUMUMAN
                   </span>
                   <div className="overflow-hidden whitespace-nowrap flex-1">
-                    <div className="inline-block animate-marquee space-x-10 font-semibold">
-                      {tickerItems.map((msg, idx) => (
-                        <span key={idx}>{msg}</span>
-                      ))}
+                    <div className="animate-baraka-marquee font-semibold">
+                      <div className="flex items-center gap-10 pr-10">
+                        {tickerItems.map((msg, idx) => (
+                          <span key={`a-${idx}`}>{msg}</span>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-10 pr-10" aria-hidden="true">
+                        {tickerItems.map((msg, idx) => (
+                          <span key={`b-${idx}`}>{msg}</span>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -2378,7 +2547,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
 
           {/* ==================== 2. DISTRIBUSI & AMBIL GUDANG ==================== */}
           {activeMenu === 'distribusi' && (
-            <div className="space-y-2.5 flex-1 flex flex-col min-h-0">
+            <div className="h-[calc(100vh-1.25rem)] overflow-hidden flex flex-col space-y-2.5">
               {/* FORM SMART PASTE SURAT JALAN DISTRIBUSI */}
               {openPasteDist && (
                 <div className="bg-white rounded-xl border border-sky-200 shadow-sm p-3 space-y-2.5">
@@ -2590,7 +2759,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                         : 'bg-sky-50 text-sky-900 hover:bg-sky-100'
                     }`}
                   >
-                    ✅ Data Barang Terdistribusi ({filteredDistRows.length} Resi)
+                    ✅ Data Barang Terdistribusi ({distMeta.summary.totalResi} Resi)
                   </button>
                 </div>
 
@@ -2830,230 +2999,416 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                 </div>
               )}
 
-              {/* SUB-MENU 2: DATA BARANG SUDAH TERDISTRIBUSI (FULL-HEIGHT TABLE + EDIT) */}
-              {distSubTab === 'realisasi' && (
-                <div className="bg-white rounded-xl border border-sky-200 shadow-sm p-2.5 flex-1 flex flex-col min-h-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                    <h2 className="font-extrabold text-xs text-sky-950">
-                      ✅ Data Barang Sudah Terdistribusi — {activeCabang} ({filteredDistRows.length} Resi)
-                    </h2>
-                    <input
-                      type="text"
-                      value={searchDist}
-                      onChange={(e) => setSearchDist(e.target.value)}
-                      placeholder="Cari resi / sopir / penerima aktual..."
-                      className="px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg w-60"
-                    />
-                  </div>
-                  
-                  {/* Kartu Ringkasan Totalan Data Barang Terdistribusi */}
-                    {(() => {
-                      const totResi = filteredDistRows.length;
-                      const totColy = filteredDistRows.reduce((s, r) => s + Number(r.koli || 0), 0);
-                      const totKg = filteredDistRows.reduce((s, r) => s + Number(r.kg || 0), 0);
-                      const totM3 = filteredDistRows.reduce((s, r) => s + Number(r.m3 || 0), 0);
-                      const totFee = filteredDistRows.reduce((s, r) => s + Number(r.feeTerima || 0), 0);
-                      const totLunas = filteredDistRows.reduce(
-                        (s, r) => s + (String(r.bayar || '').toUpperCase() === 'LUNAS' ? Number(r.tujuanNominal || 0) : 0),
-                        0
-                      );
-                      const totTagihan = filteredDistRows.reduce(
-                        (s, r) => s + (String(r.bayar || '').toUpperCase() === 'TAGIHAN' ? Number(r.tujuanNominal || 0) : 0),
-                        0
-                      );
-                      return (
-                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] mb-2">
-                          <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
-                            <div className="text-slate-500">Total Terdistribusi</div>
-                            <div className="font-extrabold text-slate-900 text-xs">
-                              {totResi} Resi / {totColy} Coly
-                            </div>
+              {/* SUB-MENU 2: DATA BARANG SUDAH TERDISTRIBUSI (FILTER RENTANG TANGGAL + CARI + PAGINASI) */}
+              {distSubTab === 'realisasi' && (() => {
+                const { summary: dSum, pagination: dPag } = distMeta;
+                const showTableRows = dPag.hasActiveFilter;
+
+                return (
+                  <div className="bg-white rounded-xl border border-sky-200 shadow-sm p-2.5 flex-1 flex flex-col min-h-0">
+                    {/* Header & Bar Filter Rentang Tanggal + Pencarian */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2 shrink-0">
+                      <h2 className="font-extrabold text-xs text-sky-950">
+                        ✅ Data Barang Sudah Terdistribusi — {activeCabang} ({dSum.totalResi.toLocaleString('id-ID')} Resi)
+                      </h2>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <div className="flex items-center gap-1 bg-slate-50 border border-slate-300 rounded-lg px-2 py-0.5">
+                          <span className="text-slate-500 font-semibold">Dari:</span>
+                          <input
+                            type="date"
+                            value={distStartDate}
+                            onChange={(e) => {
+                              setDistStartDate(e.target.value);
+                              setDistPage(1);
+                            }}
+                            className="bg-transparent font-bold text-slate-800 focus:outline-none"
+                          />
+                          <span className="text-slate-400">s/d</span>
+                          <input
+                            type="date"
+                            value={distEndDate}
+                            onChange={(e) => {
+                              setDistEndDate(e.target.value);
+                              setDistPage(1);
+                            }}
+                            className="bg-transparent font-bold text-slate-800 focus:outline-none"
+                          />
+                        </div>
+
+                        <input
+                          type="text"
+                          value={searchDist}
+                          onChange={(e) => {
+                            setSearchDist(e.target.value);
+                            setDistPage(1);
+                          }}
+                          placeholder="Cari resi / sopir / penerima aktual..."
+                          className="px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg w-56 focus:outline-none focus:border-sky-600"
+                        />
+
+                        {(distStartDate || distEndDate || searchDist) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDistStartDate('');
+                              setDistEndDate('');
+                              setSearchDist('');
+                              setDistPage(1);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10px] cursor-pointer"
+                          >
+                            ✕ Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Kartu Ringkasan Totalan Data Barang Terdistribusi */}
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] mb-2 shrink-0">
+                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
+                        <div className="text-slate-500">
+                          {showTableRows ? 'Terdistribusi (Hasil Filter)' : 'Total Terdistribusi'}
+                        </div>
+                        <div className="font-extrabold text-slate-900 text-xs">
+                          {dSum.totalResi.toLocaleString('id-ID')} Resi / {dSum.totalColy.toLocaleString('id-ID')} Coly
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-sky-50 border border-sky-200">
+                        <div className="text-sky-700">Total Berat &amp; Kubikasi</div>
+                        <div className="font-extrabold text-sky-900 text-xs">
+                          {Number(dSum.totalKg || 0).toLocaleString('id-ID')} Kg •{' '}
+                          {Number(dSum.totalM3 || 0).toLocaleString('id-ID')} M3
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-teal-50 border border-teal-200">
+                        <div className="text-teal-700 font-semibold">Total Omset Terdistribusi</div>
+                        <div className="font-black text-teal-950 text-xs">
+                          {fmtRp(
+                            dSum.totalOmset ||
+                              Number(dSum.totalTunai || 0) +
+                                Number(dSum.tujuanLunas || 0) +
+                                Number(dSum.tujuanTagihan || 0) +
+                                Number(dSum.tujuanTransfer || 0) +
+                                Number(dSum.totalVa || 0)
+                          )}
+                        </div>
+                        <div className="text-[10px] text-teal-800 font-semibold mt-0.5">
+                          Transfer: {fmtRp(dSum.tujuanTransfer || 0)} • VA: {fmtRp(dSum.totalVa || 0)}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
+                        <div className="text-emerald-700">Tujuan (LUNAS)</div>
+                        <div className="font-extrabold text-emerald-900 text-xs">{fmtRp(dSum.tujuanLunas)}</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-amber-50 border border-amber-200">
+                        <div className="text-amber-700">Tujuan (TAGIHAN)</div>
+                        <div className="font-extrabold text-amber-900 text-xs">{fmtRp(dSum.tujuanTagihan)}</div>
+                      </div>
+                    </div>
+
+                    {/* Area Konten: Panduan Filter Awal atau Tabel Realisasi */}
+                    {!showTableRows ? (
+                      <div className="flex-1 flex flex-col items-center justify-center border border-dashed border-sky-300 rounded-xl bg-sky-50/40 p-6 text-center">
+                        <div className="text-sm font-extrabold text-sky-950">
+                          📅 Pilih Rentang Tanggal atau Ketik Kolom Pencarian untuk Menampilkan Data
+                        </div>
+                        <p className="text-[11px] text-slate-600 max-w-md mt-1">
+                          Untuk menjaga performa tetap ringan saat data mencapai ribuan baris, tabel detail hanya dimuat
+                          setelah Anda memilih tanggal <b>Dari – s/d</b> atau mengisi kotak pencarian resi/sopir/penerima.
+                        </p>
+                        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const today = todayWibISO();
+                              setDistStartDate(today);
+                              setDistEndDate(today);
+                              setDistPage(1);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-sky-800 hover:bg-sky-900 text-white font-bold text-[11px] cursor-pointer"
+                          >
+                            📆 Tampilkan Distribusi Hari Ini
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const today = todayWibISO();
+                              setDistStartDate(`${today.slice(0, 7)}-01`);
+                              setDistEndDate(today);
+                              setDistPage(1);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-sky-900 border border-sky-300 font-bold text-[11px] cursor-pointer"
+                          >
+                            🗓️ Tampilkan Bulan Ini
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="overflow-auto flex-1 min-h-0 border border-slate-200 rounded-lg">
+                          <table className="w-full border-collapse text-[11px] leading-tight">
+                            <thead className="bg-sky-800 text-white sticky top-0 z-10">
+                              <tr>
+                                <th className="py-1.5 px-1.5 text-left w-20">Tgl Masuk</th>
+                                <th className="py-1.5 px-1.5 text-left w-20">Tgl Kirim</th>
+                                <th className="py-1.5 px-1.5 text-left w-36">No. Resi</th>
+                                <th className="py-1.5 px-1.5 text-left w-52 max-w-[210px] whitespace-nowrap">
+                                  Penerima Resi (Aktual)
+                                </th>
+                                <th className="py-1.5 px-1.5 text-right w-14">Koli</th>
+                                <th className="py-1.5 px-1.5 text-right w-14">KG</th>
+                                <th className="py-1.5 px-1.5 text-right w-14">M3</th>
+                                <th className="py-1.5 px-1.5 text-center w-16">Lead Time</th>
+                                <th className="py-1.5 px-1.5 text-right w-14">% Fee</th>
+                                <th className="py-1.5 px-1.5 text-right w-24">Fee Terima</th>
+                                <th className="py-1.5 px-1.5 text-right w-24">Tujuan (COD)</th>
+                                <th className="py-1.5 px-1.5 text-center w-20">Bayar</th>
+                                <th className="py-1.5 px-1.5 text-left w-28">Sopir / AG</th>
+                                <th className="py-1.5 px-1.5 text-left w-28">Keterangan</th>
+                                <th className="py-1.5 px-1.5 text-center w-14">Aksi</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200">
+                              {loadingDist ? (
+                                <tr>
+                                  <td colSpan={15} className="p-4 text-center text-slate-500">
+                                    Memuat realisasi distribusi...
+                                  </td>
+                                </tr>
+                              ) : distData.rows.length === 0 ? (
+                                <tr>
+                                  <td colSpan={15} className="p-4 text-center text-slate-500">
+                                    Tidak ada data distribusi pada rentang tanggal / pencarian tersebut.
+                                  </td>
+                                </tr>
+                              ) : (
+                                distData.rows.map((r) => (
+                                  <tr key={r.id} className="hover:bg-sky-50/70">
+                                    <td className="py-1 px-1.5 whitespace-nowrap">{r.tglMasuk}</td>
+                                    <td className="py-1 px-1.5 whitespace-nowrap">{r.tanggal}</td>
+                                    <td className="py-1 px-1.5 whitespace-nowrap font-bold text-sky-900">
+                                      {r.resi}
+                                    </td>
+                                    <td
+                                      title={(() => {
+                                        const pResi = String(r.penerima || '').trim();
+                                        const pAktual = String(r.penerimaAktual || '').trim();
+                                        return pResi && pAktual && pResi.toUpperCase() !== pAktual.toUpperCase()
+                                          ? `${pResi} (${pAktual})`
+                                          : pResi || pAktual || '-';
+                                      })()}
+                                      className="py-1 px-1.5 font-semibold text-slate-900 whitespace-nowrap max-w-[210px] truncate"
+                                    >
+                                      {(() => {
+                                        const pResi = String(r.penerima || '').trim();
+                                        const pAktual = String(r.penerimaAktual || '').trim();
+                                        if (pResi && pAktual && pResi.toUpperCase() !== pAktual.toUpperCase()) {
+                                          return (
+                                            <span>
+                                              {pResi}{' '}
+                                              <span className="font-normal text-slate-500">({pAktual})</span>
+                                            </span>
+                                          );
+                                        }
+                                        return pResi || pAktual || '-';
+                                      })()}
+                                    </td>
+                                    <td className="py-1 px-1.5 text-right whitespace-nowrap font-semibold text-slate-700">
+                                      {Number(r.koli || 0) > 0 ? Number(r.koli).toLocaleString('id-ID') : '-'}
+                                    </td>
+                                    <td className="py-1 px-1.5 text-right whitespace-nowrap font-semibold text-slate-700">
+                                      {Number(r.kg || 0) > 0 ? Number(r.kg).toLocaleString('id-ID') : '-'}
+                                    </td>
+                                    <td className="py-1 px-1.5 text-right whitespace-nowrap font-semibold text-slate-700">
+                                      {Number(r.m3 || 0) > 0 ? Number(r.m3).toLocaleString('id-ID') : '-'}
+                                    </td>
+                                    <td className="py-1 px-1.5 text-center whitespace-nowrap font-bold">
+                                      {r.ltHitung} Hr
+                                    </td>
+                                    <td
+                                      className={`py-1 px-1.5 text-right whitespace-nowrap font-bold tabular-nums ${
+                                        r.persenFee < 0 ? 'text-rose-600' : 'text-emerald-700'
+                                      }`}
+                                    >
+                                      {r.persenFee}%
+                                    </td>
+                                    <td
+                                      className={`py-1 px-1.5 text-right whitespace-nowrap font-bold tabular-nums ${
+                                        r.feeTerima < 0 ? 'text-rose-600' : 'text-sky-950'
+                                      }`}
+                                    >
+                                      {fmtRp(r.feeTerima)}
+                                    </td>
+                                    <td className="py-1 px-1.5 text-right whitespace-nowrap tabular-nums">
+                                      {fmtRp(r.tujuanNominal)}
+                                    </td>
+                                    <td className="py-1 px-1.5 text-center whitespace-nowrap">
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                          r.bayar === 'LUNAS'
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : r.bayar === 'TAGIHAN'
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-sky-100 text-sky-800'
+                                        }`}
+                                      >
+                                        {r.bayar}
+                                      </span>
+                                    </td>
+                                    <td className="py-1 px-1.5 whitespace-nowrap">{r.sopir}</td>
+                                    <td
+                                      title={r.ketDist}
+                                      className="py-1 px-1.5 max-w-[130px] truncate text-slate-600"
+                                    >
+                                      {r.ketDist || '-'}
+                                    </td>
+                                    <td className="py-1 px-1.5 text-center whitespace-nowrap">
+                                      <button
+                                        onClick={() =>
+                                          setEditDistItem({
+                                            ...r,
+                                            bayar: ['LUNAS', 'TAGIHAN', 'TRANSFER'].includes((r.bayar || '').toUpperCase())
+                                              ? r.bayar.toUpperCase()
+                                              : 'LUNAS',
+                                          })
+                                        }
+                                        className="px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold"
+                                      >
+                                        ✏️ Edit
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Bar Paginasi Distribusi */}
+                        <div className="mt-2 pt-1.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+                          <div className="text-slate-600">
+                            Menampilkan{' '}
+                            <b>
+                              {dPag.totalRows === 0 ? 0 : (dPag.page - 1) * dPag.pageSize + 1}–
+                              {Math.min(dPag.page * dPag.pageSize, dPag.totalRows)}
+                            </b>{' '}
+                            dari <b>{dPag.totalRows.toLocaleString('id-ID')}</b> resi
                           </div>
-                          <div className="p-2 rounded-lg bg-sky-50 border border-sky-200">
-                            <div className="text-sky-700">Total Berat &amp; Kubikasi</div>
-                            <div className="font-extrabold text-sky-900 text-xs">
-                              {totKg.toLocaleString('id-ID')} Kg • {totM3.toLocaleString('id-ID')} M3
-                            </div>
-                          </div>
-                          <div className="p-2 rounded-lg bg-teal-50 border border-teal-200">
-                            <div className="text-teal-700 font-semibold">Total Fee Terima</div>
-                            <div className={`font-black text-xs ${totFee < 0 ? 'text-rose-700' : 'text-teal-900'}`}>
-                              {fmtRp(totFee)}
-                            </div>
-                          </div>
-                          <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
-                            <div className="text-emerald-700">Tujuan (LUNAS)</div>
-                            <div className="font-extrabold text-emerald-900 text-xs">{fmtRp(totLunas)}</div>
-                          </div>
-                          <div className="p-2 rounded-lg bg-amber-50 border border-amber-200">
-                            <div className="text-amber-700">Tujuan (TAGIHAN)</div>
-                            <div className="font-extrabold text-amber-900 text-xs">{fmtRp(totTagihan)}</div>
+
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={distPageSize}
+                              onChange={(e) => {
+                                setDistPageSize(Number(e.target.value));
+                                setDistPage(1);
+                              }}
+                              className="px-2 py-1 border border-slate-300 rounded bg-white font-bold text-slate-700"
+                            >
+                              <option value={50}>50 / hal</option>
+                              <option value={100}>100 / hal</option>
+                              <option value={200}>200 / hal</option>
+                            </select>
+
+                            <button
+                              type="button"
+                              disabled={dPag.page <= 1}
+                              onClick={() => setDistPage((p) => Math.max(1, p - 1))}
+                              className="px-2.5 py-1 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
+                            >
+                              ‹ Sebelumnya
+                            </button>
+                            <span className="font-bold text-slate-800">
+                              Hal {dPag.page} / {dPag.totalPages}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={dPag.page >= dPag.totalPages}
+                              onClick={() => setDistPage((p) => Math.min(dPag.totalPages, p + 1))}
+                              className="px-2.5 py-1 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
+                            >
+                              Berikutnya ›
+                            </button>
                           </div>
                         </div>
-                      );
-                    })()}
-
-                  <div className="overflow-auto max-h-[calc(100vh-145px)] border border-slate-200 rounded-lg">
-                    <table className="w-full border-collapse text-[11px] leading-tight">
-                      <thead className="bg-sky-800 text-white sticky top-0 z-10">
-                        <tr>
-                          <th className="py-1.5 px-1.5 text-left w-20">Tgl Masuk</th>
-                          <th className="py-1.5 px-1.5 text-left w-20">Tgl Kirim</th>
-                          <th className="py-1.5 px-1.5 text-left w-36">No. Resi</th>
-                          <th className="py-1.5 px-1.5 text-left w-52 max-w-[210px] whitespace-nowrap">
-                            Penerima Resi (Aktual)
-                          </th>
-                          <th className="py-1.5 px-1.5 text-right w-14">Koli</th>
-                          <th className="py-1.5 px-1.5 text-right w-14">KG</th>
-                          <th className="py-1.5 px-1.5 text-right w-14">M3</th>
-                          <th className="py-1.5 px-1.5 text-center w-16">Lead Time</th>
-                          <th className="py-1.5 px-1.5 text-right w-14">% Fee</th>
-                          <th className="py-1.5 px-1.5 text-right w-24">Fee Terima</th>
-                          <th className="py-1.5 px-1.5 text-right w-24">Tujuan (COD)</th>
-                          <th className="py-1.5 px-1.5 text-center w-20">Bayar</th>
-                          <th className="py-1.5 px-1.5 text-left w-28">Sopir / AG</th>
-                          <th className="py-1.5 px-1.5 text-left w-28">Keterangan</th>
-                          <th className="py-1.5 px-1.5 text-center w-14">Aksi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {loadingDist ? (
-                          <tr>
-                            <td colSpan={15} className="p-4 text-center text-slate-500">
-                              Memuat realisasi distribusi...
-                            </td>
-                          </tr>
-                        ) : filteredDistRows.length === 0 ? (
-                          <tr>
-                            <td colSpan={15} className="p-4 text-center text-slate-500">
-                              Belum ada data distribusi.
-                            </td>
-                          </tr>
-                        ) : (
-                          filteredDistRows.map((r) => (
-                            <tr key={r.id} className="hover:bg-sky-50/70">
-                              <td className="py-1 px-1.5 whitespace-nowrap">{r.tglMasuk}</td>
-                              <td className="py-1 px-1.5 whitespace-nowrap">{r.tanggal}</td>
-                              <td className="py-1 px-1.5 whitespace-nowrap font-bold text-sky-900">
-                                {r.resi}
-                              </td>
-                              <td
-                                title={(() => {
-                                  const pResi = String(r.penerima || '').trim();
-                                  const pAktual = String(r.penerimaAktual || '').trim();
-                                  return pResi && pAktual && pResi.toUpperCase() !== pAktual.toUpperCase()
-                                    ? `${pResi} (${pAktual})`
-                                    : pResi || pAktual || '-';
-                                })()}
-                                className="py-1 px-1.5 font-semibold text-slate-900 whitespace-nowrap max-w-[210px] truncate"
-                              >
-                                {(() => {
-                                  const pResi = String(r.penerima || '').trim();
-                                  const pAktual = String(r.penerimaAktual || '').trim();
-                                  if (pResi && pAktual && pResi.toUpperCase() !== pAktual.toUpperCase()) {
-                                    return (
-                                      <span>
-                                        {pResi}{' '}
-                                        <span className="font-normal text-slate-500">({pAktual})</span>
-                                      </span>
-                                    );
-                                  }
-                                  return pResi || pAktual || '-';
-                                })()}
-                              </td>
-                              <td className="py-1 px-1.5 text-right whitespace-nowrap font-semibold text-slate-700">
-                                {Number(r.koli || 0) > 0 ? Number(r.koli).toLocaleString('id-ID') : '-'}
-                              </td>
-                              <td className="py-1 px-1.5 text-right whitespace-nowrap font-semibold text-slate-700">
-                                {Number(r.kg || 0) > 0 ? Number(r.kg).toLocaleString('id-ID') : '-'}
-                              </td>
-                              <td className="py-1 px-1.5 text-right whitespace-nowrap font-semibold text-slate-700">
-                                {Number(r.m3 || 0) > 0 ? Number(r.m3).toLocaleString('id-ID') : '-'}
-                              </td>
-                              <td className="py-1 px-1.5 text-center whitespace-nowrap font-bold">
-                                {r.ltHitung} Hr
-                              </td>
-                              <td
-                                className={`py-1 px-1.5 text-right whitespace-nowrap font-bold tabular-nums ${
-                                  r.persenFee < 0 ? 'text-rose-600' : 'text-emerald-700'
-                                }`}
-                              >
-                                {r.persenFee}%
-                              </td>
-                              <td
-                                className={`py-1 px-1.5 text-right whitespace-nowrap font-bold tabular-nums ${
-                                  r.feeTerima < 0 ? 'text-rose-600' : 'text-sky-950'
-                                }`}
-                              >
-                                {fmtRp(r.feeTerima)}
-                              </td>
-                              <td className="py-1 px-1.5 text-right whitespace-nowrap tabular-nums">
-                                {fmtRp(r.tujuanNominal)}
-                              </td>
-                              <td className="py-1 px-1.5 text-center whitespace-nowrap">
-                                <span
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                    r.bayar === 'LUNAS'
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : r.bayar === 'TAGIHAN'
-                                      ? 'bg-amber-100 text-amber-800'
-                                      : 'bg-sky-100 text-sky-800'
-                                  }`}
-                                >
-                                  {r.bayar}
-                                </span>
-                              </td>
-                              <td className="py-1 px-1.5 whitespace-nowrap">{r.sopir}</td>
-                              <td
-                                title={r.ketDist}
-                                className="py-1 px-1.5 max-w-[130px] truncate text-slate-600"
-                              >
-                                {r.ketDist || '-'}
-                              </td>
-                              <td className="py-1 px-1.5 text-center whitespace-nowrap">
-                                <button
-                                  onClick={() =>
-                                    setEditDistItem({
-                                      ...r,
-                                      bayar: ['LUNAS', 'TAGIHAN', 'TRANSFER'].includes((r.bayar || '').toUpperCase())
-                                        ? r.bayar.toUpperCase()
-                                        : 'LUNAS',
-                                    })
-                                  }
-                                  className="px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold"
-                                >
-                                  ✏️ Edit
-                                </button>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
+                      </>
+                    )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           )}
 
-          {/* ==================== 3. BARANG KIRIM ==================== */}
+          {/* ==================== 3. BARANG KIRIM (RENTANG TANGGAL + PAGINASI) ==================== */}
           {activeMenu === 'kirim' && (
-            <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-bold text-sm text-slate-800">
-                  📤 Data Barang Kirim — {activeCabang} ({kirimRows.length} Resi)
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3.5 h-[calc(100vh-1.25rem)] overflow-hidden flex flex-col space-y-2.5">
+              {/* Header & Filter Rentang Tanggal + Pencarian */}
+              <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <h2 className="font-extrabold text-sm text-blue-950">
+                  📤 Data Barang Kirim — {activeCabang} ({Number(kirimSummary.totalResi || 0).toLocaleString('id-ID')} Resi)
                 </h2>
-                <div className="flex flex-wrap items-center gap-2">
-                  {CabangSelectorCompact}  {/* <--- TARUH DI SINI */}
+
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {CabangSelectorCompact}
+
+                  <div className="flex items-center gap-1 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1">
+                    <span className="text-slate-500 font-semibold">Dari:</span>
+                    <input
+                      type="date"
+                      value={kirimStartDate}
+                      onChange={(e) => {
+                        setKirimStartDate(e.target.value);
+                        setKirimPage(1);
+                      }}
+                      className="bg-transparent font-bold text-slate-800 focus:outline-none"
+                    />
+                    <span className="text-slate-400">s/d</span>
+                    <input
+                      type="date"
+                      value={kirimEndDate}
+                      onChange={(e) => {
+                        setKirimEndDate(e.target.value);
+                        setKirimPage(1);
+                      }}
+                      className="bg-transparent font-bold text-slate-800 focus:outline-none"
+                    />
+                  </div>
+
+                  <input
+                    type="text"
+                    value={kirimSearch}
+                    onChange={(e) => {
+                      setKirimSearch(e.target.value);
+                      setKirimPage(1);
+                    }}
+                    placeholder="Cari resi / pengirim / penerima / tujuan..."
+                    className="px-2.5 py-1 border border-slate-300 rounded-lg w-52 focus:outline-none focus:border-blue-700"
+                  />
+
+                  {(kirimStartDate || kirimEndDate || kirimSearch) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKirimStartDate('');
+                        setKirimEndDate('');
+                        setKirimSearch('');
+                        setKirimPage(1);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10px] cursor-pointer"
+                    >
+                      ✕ Reset
+                    </button>
+                  )}
+
                   <button
                     onClick={() => setOpenPasteKirim((v) => !v)}
-                    className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3 py-1.5 rounded text-xs"
+                    className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3 py-1.5 rounded-lg text-xs cursor-pointer"
                   >
-                    {openPasteKirim ? '✕ Tutup Form Paste' : '📤 + Input / Paste Barang Kirim'}
+                    {openPasteKirim ? '✕ Tutup Form Paste' : '📤 + Input / Paste'}
                   </button>
                   <button
                     onClick={loadKirim}
-                    className="bg-blue-800 hover:bg-blue-900 text-white font-bold px-3 py-1.5 rounded text-xs"
+                    className="bg-blue-800 hover:bg-blue-900 text-white font-bold px-3 py-1.5 rounded-lg text-xs cursor-pointer"
                   >
                     🔄 Muat Ulang
                   </button>
@@ -3061,49 +3416,57 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
               </div>
 
               {/* Kartu Ringkasan Total Barang Kirim Tersimpan (7 Kartu) */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px]">
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px] shrink-0">
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
                   <div className="text-slate-500">Total Resi / Coly</div>
                   <div className="font-extrabold text-slate-900 text-xs mt-0.5">
-                    {kirimSummary.totalResi} Resi / {kirimSummary.totalColy} Coly
+                    {Number(kirimSummary.totalResi || 0).toLocaleString('id-ID')} Resi /{' '}
+                    {Number(kirimSummary.totalColy || 0).toLocaleString('id-ID')} Coly
                   </div>
                   <div className="text-[10px] text-slate-500 mt-0.5">
                     {Number(kirimSummary.totalKg || 0).toLocaleString('id-ID')} Kg •{' '}
                     {Number(kirimSummary.totalM3 || 0).toLocaleString('id-ID')} M3
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-teal-50 border border-teal-200">
-                  <div className="text-teal-700 font-semibold">Total Fee Kirim (15%)</div>
-                  <div className="font-black text-teal-900 text-xs mt-0.5">
-                    {fmtRp(kirimSummary.totalFeeKirim || 0)}
+                <div className="p-2 rounded-lg bg-teal-50 border border-teal-200">
+                  <div className="text-teal-700 font-semibold">Total Omset Kirim</div>
+                  <div className="font-black text-teal-950 text-xs mt-0.5">
+                    {fmtRp(
+                      kirimSummary.totalOmsetKirim ??
+                        Number(kirimSummary.totalTunaiLunas || 0) +
+                          Number(kirimSummary.totalTunaiTagihan || 0) +
+                          Number(kirimSummary.totalTunaiTransfer || 0) +
+                          Number(kirimSummary.totalTujuan || 0) +
+                          Number(kirimSummary.totalVa || 0)
+                    )}
                   </div>
-                  <div className="text-[10px] text-teal-700 mt-0.5">(Kg+M3×250)×2.350×15%</div>
+                  <div className="text-[10px] text-teal-700 mt-0.5">Tunai + Tujuan + VA</div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
+                <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
                   <div className="text-emerald-700">Tunai (LUNAS)</div>
                   <div className="font-extrabold text-emerald-900 text-xs mt-0.5">
                     {fmtRp(kirimSummary.totalTunaiLunas)}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200">
+                <div className="p-2 rounded-lg bg-amber-50 border border-amber-200">
                   <div className="text-amber-700">Tunai (TAGIHAN)</div>
                   <div className="font-extrabold text-amber-900 text-xs mt-0.5">
                     {fmtRp(kirimSummary.totalTunaiTagihan)}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-sky-50 border border-sky-200">
+                <div className="p-2 rounded-lg bg-sky-50 border border-sky-200">
                   <div className="text-sky-700">Tunai (TRANSFER)</div>
                   <div className="font-extrabold text-sky-900 text-xs mt-0.5">
                     {fmtRp(kirimSummary.totalTunaiTransfer)}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-purple-50 border border-purple-200">
+                <div className="p-2 rounded-lg bg-purple-50 border border-purple-200">
                   <div className="text-purple-700">Bayar Tujuan (COD)</div>
                   <div className="font-extrabold text-purple-900 text-xs mt-0.5">
                     {fmtRp(kirimSummary.totalTujuan)}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200">
+                <div className="p-2 rounded-lg bg-indigo-50 border border-indigo-200">
                   <div className="text-indigo-700">Bayar VA</div>
                   <div className="font-extrabold text-indigo-900 text-xs mt-0.5">
                     {fmtRp(kirimSummary.totalVa)}
@@ -3112,7 +3475,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
               </div>
 
               {openPasteKirim && (
-                <div className="p-3 bg-slate-50 border border-slate-300 rounded-lg space-y-2">
+                <div className="p-3 bg-slate-50 border border-slate-300 rounded-lg space-y-2 shrink-0">
                   <p className="text-[11px] text-slate-600">
                     Urutan 14 kolom Excel: <code>Tgl Brg | Tgl Brkt | Pengirim | No Resi | Penerima | Tujuan | Partai | Kg | M3 | Tunai | Tujuan Nom | VA | Bayar | Ket</code>
                   </p>
@@ -3137,7 +3500,6 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
 
                     return (
                       <div className="space-y-2 pt-1">
-                        {/* Bar Rekap Kroscek Paste */}
                         <div className="flex flex-wrap items-center gap-3 px-3 py-2 bg-sky-100/80 border border-sky-300 rounded text-[11px] text-slate-800">
                           <span className="font-extrabold text-sky-950">📊 Kroscek Hasil Paste:</span>
                           <span>Total Resi: <b>{parsedKirim.length}</b></span>
@@ -3147,7 +3509,6 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                           <span>VA: <b className="text-indigo-800">{fmtRp(sumVa)}</b></span>
                         </div>
 
-                        {/* Tabel Preview Kroscek */}
                         <div className="max-h-72 overflow-auto border border-slate-300 rounded bg-white">
                           <table className="w-full text-[11px] border-collapse whitespace-nowrap">
                             <thead className="bg-slate-800 text-white sticky top-0 z-10">
@@ -3241,7 +3602,6 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                           </table>
                         </div>
 
-                        {/* Bar Pengaman & Tombol Simpan */}
                         <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
                           <div className="text-xs font-bold">
                             {hasInvalidKirim ? (
@@ -3277,8 +3637,8 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                 </div>
               )}
 
-              {/* Tabel Data Barang Kirim Tersimpan (High-Density — Fit 1 Layar Tanpa Scroll Horizontal) */}
-              <div className="overflow-auto max-h-[75vh] w-full border border-slate-200 rounded-lg">
+              {/* Tabel Data Barang Kirim Tersimpan */}
+              <div className="overflow-auto flex-1 min-h-0 w-full border border-slate-200 rounded-lg">
                 <table className="w-full text-[11px] leading-tight border-collapse whitespace-nowrap">
                   <thead className="bg-blue-950 text-white sticky top-0 z-10">
                     <tr>
@@ -3309,7 +3669,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                     ) : kirimRows.length === 0 ? (
                       <tr>
                         <td colSpan={15} className="p-4 text-center text-slate-500">
-                          Belum ada data barang kirim.
+                          Belum ada data barang kirim pada filter tersebut.
                         </td>
                       </tr>
                     ) : (
@@ -3373,6 +3733,55 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                     )}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Bar Paginasi Barang Kirim */}
+              <div className="pt-1.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+                <div className="text-slate-600">
+                  Menampilkan{' '}
+                  <b>
+                    {kirimPagination.totalRows === 0
+                      ? 0
+                      : (kirimPagination.page - 1) * kirimPagination.pageSize + 1}
+                    –{Math.min(kirimPagination.page * kirimPagination.pageSize, kirimPagination.totalRows)}
+                  </b>{' '}
+                  dari <b>{kirimPagination.totalRows.toLocaleString('id-ID')}</b> resi
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    value={kirimPageSize}
+                    onChange={(e) => {
+                      setKirimPageSize(Number(e.target.value));
+                      setKirimPage(1);
+                    }}
+                    className="px-2 py-1 border border-slate-300 rounded bg-white font-bold text-slate-700"
+                  >
+                    <option value={50}>50 / hal</option>
+                    <option value={100}>100 / hal</option>
+                    <option value={200}>200 / hal</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={kirimPagination.page <= 1}
+                    onClick={() => setKirimPage((p) => Math.max(1, p - 1))}
+                    className="px-2.5 py-1 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
+                  >
+                    ‹ Sebelumnya
+                  </button>
+                  <span className="font-bold text-slate-800">
+                    Hal {kirimPagination.page} / {kirimPagination.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={kirimPagination.page >= kirimPagination.totalPages}
+                    onClick={() => setKirimPage((p) => Math.min(kirimPagination.totalPages, p + 1))}
+                    className="px-2.5 py-1 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
+                  >
+                    Berikutnya ›
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -4771,387 +5180,473 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
             </div>
           )}
 
-          {/* ==================== 8. LAPORAN BULANAN ==================== */}
-          {activeMenu === 'laporan' && (
-            <div className="space-y-3 text-xs">
-              {/* Header & Filter Bulan */}
-              <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-extrabold text-sm text-blue-950">
-                    📊 Laporan Bulanan &amp; Rekonsiliasi Setoran — {activeCabang === 'ALL' ? 'GABUNGAN 6 CABANG' : activeCabang} ({lapBulan})
-                  </h2>
-                  <p className="text-[11px] text-slate-500">
-                    Rekap harian Omset Terima-Terkirim, Omset Kirim, Fee Cabang, Kewajiban Setor Riil, Estimasi H+4 &amp; Rekonsiliasi Pusat.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {CabangSelectorCompact}  {/* <--- TARUH DI SINI */}
-                  <label className="font-bold text-slate-600">Periode:</label>
-                  <input
-                    type="month"
-                    value={lapBulan}
-                    onChange={(e) => setLapBulan(e.target.value)}
-                    className="px-2.5 py-1 border border-slate-300 rounded-lg font-bold bg-sky-50/40"
-                  />
-                  <button
-                    onClick={loadLaporan}
-                    className="px-3 py-1.5 bg-blue-800 hover:bg-blue-900 text-white font-bold rounded-lg"
-                  >
-                    🔄 Muat Laporan
-                  </button>
-                </div>
-              </div>
+          {/* ==================== 8. LAPORAN BULANAN (1 KARTU DINAMIS PENUH & STICKY HEADER) ==================== */}
+          {activeMenu === 'laporan' && (() => {
+            const volTerima = lapRecon?.volTerima || { resi: 0, coly: 0, kg: 0, m3: 0 };
+            const volKirim = lapRecon?.volKirim || { resi: 0, coly: 0, kg: 0, m3: 0 };
+            const totTerima = Number(lapDailyTotals?.terimaTotal || 0);
+            const totKirim = Number(lapDailyTotals?.kirimTotal || 0);
+            const totPendapatan = totTerima + totKirim;
+            const totFee = Number(lapDailyTotals?.feeTerima || 0) + Number(lapDailyTotals?.feeKirim || 0);
+            const totPenyesuaian = Number(lapDailyTotals?.penyesuaianNominal || 0);
+            const totKewajiban = Number(lapDailyTotals?.kewajibanSetor || 0);
 
-              {/* Grid Utama: Tabel Harian (Kiri) + Kartu Rekonsiliasi Bulanan (Kanan) */}
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
-                {/* KIRI (8/12): TABEL REKAP HARIAN 1 BULAN PENUH */}
-                <div className="xl:col-span-8 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                  <div className="bg-slate-50 px-3 py-2 border-b flex items-center justify-between">
-                    <span className="font-extrabold text-blue-950 text-xs">
-                      📅 Rincian Harian Omset, Fee &amp; Kewajiban Setor
-                    </span>
-                    <span className="text-[10px] text-slate-500">
-                      Kewajiban Setor = (Tujuan Terima − Fee Terima) + (Tunai Kirim − Fee Kirim)
-                    </span>
+            return (
+              <div className="bg-white rounded-2xl border border-slate-300 shadow-sm overflow-hidden h-[calc(100vh-1.25rem)] flex flex-col text-xs">
+                {/* 1. HEADER KARTU SLATE-BLUE (TERKUNCI DI ATAS) */}
+                <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
+                  <div>
+                    <h2 className="font-extrabold text-sm text-white tracking-tight">
+                      📊 Laporan Bulanan &amp; Rekapitulasi Omset —{' '}
+                      {activeCabang === 'ALL' ? 'GABUNGAN 6 CABANG' : activeCabang}{' '}
+                      <span className="text-amber-300">({lapBulan})</span>
+                    </h2>
+                    <p className="text-[11px] text-slate-300">
+                      Ringkasan Omset Barang Terima &amp; Kirim, Input Penyesuaian &amp; Rincian Harian 1 Bulan Penuh.
+                    </p>
                   </div>
 
-                  <div className="overflow-auto max-h-[68vh]">
-                    <table className="w-full border-collapse whitespace-nowrap text-[11px]">
-                      <thead className="sticky top-0 z-10">
-                        <tr className="text-white text-[10px]">
-                          <th rowSpan={2} className="p-1.5 bg-slate-900 border-r border-slate-700 text-center">
-                            TANGGAL
-                          </th>
-                          <th colSpan={4} className="p-1 bg-sky-900 border-r border-sky-700 text-center">
-                            OMSET TERIMA - TERKIRIM
-                          </th>
-                          <th colSpan={4} className="p-1 bg-teal-900 border-r border-teal-700 text-center">
-                            OMSET KIRIM
-                          </th>
-                          <th rowSpan={2} className="p-1.5 bg-emerald-900 border-r border-emerald-700 text-right">
-                            FEE TERIMA
-                          </th>
-                          <th rowSpan={2} className="p-1.5 bg-emerald-800 border-r border-emerald-700 text-right">
-                            FEE KIRIM
-                          </th>
-                          <th rowSpan={2} className="p-1.5 bg-blue-950 border-r border-blue-800 text-right">
-                            KEWAJIBAN SETOR
-                          </th>
-                          <th rowSpan={2} className="p-1.5 bg-amber-800 border-r border-amber-700 text-right">
-                            ESTIMASI (H+4)
-                          </th>
-                          <th rowSpan={2} className="p-1.5 bg-indigo-900 text-right">
-                            SETOR PUSAT (TF)
-                          </th>
-                        </tr>
-                        <tr className="text-white text-[10px]">
-                          <th className="p-1 bg-sky-800 border-r border-sky-700 text-right">TUNAI</th>
-                          <th className="p-1 bg-sky-800 border-r border-sky-700 text-right">TUJUAN</th>
-                          <th className="p-1 bg-sky-800 border-r border-sky-700 text-right">VA</th>
-                          <th className="p-1 bg-sky-950 border-r border-sky-700 text-right">TOTAL</th>
-                          <th className="p-1 bg-teal-800 border-r border-teal-700 text-right">TUNAI</th>
-                          <th className="p-1 bg-teal-800 border-r border-teal-700 text-right">TUJUAN</th>
-                          <th className="p-1 bg-teal-800 border-r border-teal-700 text-right">VA</th>
-                          <th className="p-1 bg-teal-950 border-r border-teal-700 text-right">TOTAL</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {loadingLap ? (
-                          <tr>
-                            <td colSpan={14} className="p-4 text-center text-slate-500">
-                              Menghitung laporan harian &amp; bulanan...
-                            </td>
-                          </tr>
-                        ) : (
-                          lapDailyRows.map((d) => {
-                            const hasAct =
-                              d.terimaTotal > 0 || d.kirimTotal > 0 || d.setorPusatTransfer > 0 || d.estimasiSetorH4 > 0;
-                            return (
-                              <tr
-                                key={d.tanggalISO}
-                                className={hasAct ? 'hover:bg-sky-50/70' : 'text-slate-400 bg-slate-50/30'}
-                              >
-                                <td className="p-1.5 font-bold text-center border-r border-slate-200 text-slate-800">
-                                  {d.tanggal}
-                                </td>
-                                <td className="p-1.5 text-right">{d.terimaTunai ? d.terimaTunai.toLocaleString('id-ID') : '-'}</td>
-                                <td className="p-1.5 text-right">{d.terimaTujuan ? d.terimaTujuan.toLocaleString('id-ID') : '-'}</td>
-                                <td className="p-1.5 text-right">{d.terimaVa ? d.terimaVa.toLocaleString('id-ID') : '-'}</td>
-                                <td className="p-1.5 text-right font-bold bg-sky-50/50 border-r border-slate-200 text-sky-950">
-                                  {d.terimaTotal ? d.terimaTotal.toLocaleString('id-ID') : '-'}
-                                </td>
-
-                                <td className="p-1.5 text-right">{d.kirimTunai ? d.kirimTunai.toLocaleString('id-ID') : '-'}</td>
-                                <td className="p-1.5 text-right">{d.kirimTujuan ? d.kirimTujuan.toLocaleString('id-ID') : '-'}</td>
-                                <td className="p-1.5 text-right">{d.kirimVa ? d.kirimVa.toLocaleString('id-ID') : '-'}</td>
-                                <td className="p-1.5 text-right font-bold bg-teal-50/50 border-r border-slate-200 text-teal-950">
-                                  {d.kirimTotal ? d.kirimTotal.toLocaleString('id-ID') : '-'}
-                                </td>
-
-                                <td className="p-1.5 text-right text-emerald-700 font-semibold">
-                                  {d.feeTerima ? Math.round(d.feeTerima).toLocaleString('id-ID') : '-'}
-                                </td>
-                                <td className="p-1.5 text-right text-emerald-700 font-semibold border-r border-slate-200">
-                                  {d.feeKirim ? Math.round(d.feeKirim).toLocaleString('id-ID') : '-'}
-                                </td>
-                                <td className="p-1.5 text-right font-extrabold text-blue-900 bg-blue-50/40 border-r border-slate-200">
-                                  {d.kewajibanSetor ? Math.round(d.kewajibanSetor).toLocaleString('id-ID') : '-'}
-                                </td>
-                                <td className="p-1.5 text-right font-semibold text-amber-800 bg-amber-50/40 border-r border-slate-200">
-                                  {d.estimasiSetorH4 ? Math.round(d.estimasiSetorH4).toLocaleString('id-ID') : '-'}
-                                </td>
-                                <td className="p-1.5 text-right font-extrabold text-indigo-800 bg-indigo-50/40">
-                                  {d.setorPusatTransfer ? d.setorPusatTransfer.toLocaleString('id-ID') : '-'}
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                      {lapDailyTotals && (
-                        <tfoot className="sticky bottom-0 bg-slate-900 text-white font-extrabold text-[11px]">
-                          <tr>
-                            <td className="p-2 text-center border-r border-slate-700">TOTAL</td>
-                            <td className="p-2 text-right">{lapDailyTotals.terimaTunai.toLocaleString('id-ID')}</td>
-                            <td className="p-2 text-right">{lapDailyTotals.terimaTujuan.toLocaleString('id-ID')}</td>
-                            <td className="p-2 text-right">{lapDailyTotals.terimaVa.toLocaleString('id-ID')}</td>
-                            <td className="p-2 text-right bg-sky-950 border-r border-slate-700">
-                              {lapDailyTotals.terimaTotal.toLocaleString('id-ID')}
-                            </td>
-                            <td className="p-2 text-right">{lapDailyTotals.kirimTunai.toLocaleString('id-ID')}</td>
-                            <td className="p-2 text-right">{lapDailyTotals.kirimTujuan.toLocaleString('id-ID')}</td>
-                            <td className="p-2 text-right">{lapDailyTotals.kirimVa.toLocaleString('id-ID')}</td>
-                            <td className="p-2 text-right bg-teal-950 border-r border-slate-700">
-                              {lapDailyTotals.kirimTotal.toLocaleString('id-ID')}
-                            </td>
-                            <td className="p-2 text-right text-emerald-300">
-                              {Math.round(lapDailyTotals.feeTerima).toLocaleString('id-ID')}
-                            </td>
-                            <td className="p-2 text-right text-emerald-300 border-r border-slate-700">
-                              {Math.round(lapDailyTotals.feeKirim).toLocaleString('id-ID')}
-                            </td>
-                            <td className="p-2 text-right text-sky-300 border-r border-slate-700">
-                              {Math.round(lapDailyTotals.kewajibanSetor).toLocaleString('id-ID')}
-                            </td>
-                            <td className="p-2 text-right text-amber-300 border-r border-slate-700">
-                              {Math.round(lapDailyTotals.estimasiSetorH4).toLocaleString('id-ID')}
-                            </td>
-                            <td className="p-2 text-right text-indigo-300">
-                              {lapDailyTotals.setorPusatTransfer.toLocaleString('id-ID')}
-                            </td>
-                          </tr>
-                        </tfoot>
-                      )}
-                    </table>
-                  </div>
-                </div>
-
-                {/* KANAN (4/12): REKAPITULASI BULANAN & FORM PENYESUAIAN PUSAT */}
-                <form
-                  onSubmit={simpanRekonsiliasiBulanan}
-                  className="xl:col-span-4 bg-gradient-to-b from-emerald-50/80 via-white to-sky-50/70 rounded-xl border-2 border-blue-800/30 shadow-sm overflow-hidden text-xs"
-                >
-                  <div className="bg-blue-950 text-white px-4 py-2.5 text-center">
-                    <h3 className="font-black tracking-widest text-sm uppercase">
-                      {activeCabang === 'ALL' ? 'GABUNGAN 6 CABANG' : activeCabang}
-                    </h3>
-                    <p className="text-[10px] text-sky-200">Rekonsiliasi Omset, Fee &amp; Kewajiban Setor Pusat</p>
-                  </div>
-
-                  {lapRecon && (
-                    <div className="p-3.5 space-y-2.5 text-[11px]">
-                      {/* Saldo & Hutang Awal */}
-                      <div className="bg-amber-50/90 border border-amber-200 rounded-lg p-2 space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-slate-700">HUTANG DI APLIKASI</span>
-                          <input
-                            type="number"
-                            value={lapAdjForm.hutangAplikasi}
-                            onChange={(e) => setLapAdjForm({ ...lapAdjForm, hutangAplikasi: e.target.value })}
-                            disabled={activeCabang === 'ALL'}
-                            className="w-32 px-2 py-0.5 border border-amber-300 rounded text-right font-extrabold bg-white"
-                          />
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-blue-900">SALDO AWAL BULAN</span>
-                          <input
-                            type="number"
-                            value={lapAdjForm.saldoAwal}
-                            onChange={(e) => setLapAdjForm({ ...lapAdjForm, saldoAwal: e.target.value })}
-                            disabled={activeCabang === 'ALL'}
-                            className="w-32 px-2 py-0.5 border border-blue-300 rounded text-right font-extrabold bg-white text-blue-950"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Pendapatan Omset */}
-                      <div className="border-t border-slate-200 pt-2 space-y-1">
-                        <div className="flex justify-between">
-                          <span className="text-slate-600">OMSET TERIMA (TERKIRIM)</span>
-                          <span className="font-bold">{fmtRp(lapRecon.omsetTerima)}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-600">OMSET KIRIM</span>
-                          <span className="font-bold">{fmtRp(lapRecon.omsetKirim)}</span>
-                        </div>
-                        <div className="flex justify-between pt-1 border-t border-dashed border-slate-300 font-extrabold text-blue-950">
-                          <span>TOTAL PENDAPATAN OMSET</span>
-                          <span>{fmtRp(lapRecon.totalPendapatanBruto)}</span>
-                        </div>
-                      </div>
-
-                      {/* Hak Fee Cabang */}
-                      <div className="border-t border-slate-200 pt-2 space-y-1">
-                        <div className="flex justify-between text-emerald-800">
-                          <span>FEE TERIMA</span>
-                          <span className="font-bold">{fmtRp(Math.round(lapRecon.feeTerima))}</span>
-                        </div>
-                        <div className="flex justify-between text-emerald-800">
-                          <span>FEE KIRIM (15%)</span>
-                          <span className="font-bold">{fmtRp(Math.round(lapRecon.feeKirim))}</span>
-                        </div>
-                        <div className="flex justify-between pt-1 border-t border-dashed border-emerald-300 font-extrabold text-emerald-900">
-                          <span>TOTAL HAK FEE CABANG</span>
-                          <span>{fmtRp(Math.round(lapRecon.totalFeeCabang))}</span>
-                        </div>
-                      </div>
-
-                      {/* Kewajiban Setor Riil & Penyesuaian Pusat */}
-                      <div className="border-t border-slate-200 pt-2 space-y-1.5">
-                        <div className="flex justify-between font-extrabold text-blue-900 bg-blue-50 px-2 py-1 rounded">
-                          <span>KEWAJIBAN SETOR RIIL</span>
-                          <span>{fmtRp(Math.round(lapRecon.kewajibanSetorRiil))}</span>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-700 font-semibold">+ ORDER ATK &amp; BARCODE</span>
-                          <input
-                            type="number"
-                            value={lapAdjForm.orderAtk}
-                            onChange={(e) => setLapAdjForm({ ...lapAdjForm, orderAtk: e.target.value })}
-                            disabled={activeCabang === 'ALL'}
-                            className="w-32 px-2 py-0.5 border border-slate-300 rounded text-right font-bold bg-white"
-                          />
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-700 font-semibold">+ CICILAN KENDARAAN</span>
-                          <input
-                            type="number"
-                            value={lapAdjForm.cicilanKendaraan}
-                            onChange={(e) => setLapAdjForm({ ...lapAdjForm, cicilanKendaraan: e.target.value })}
-                            disabled={activeCabang === 'ALL'}
-                            className="w-32 px-2 py-0.5 border border-slate-300 rounded text-right font-bold bg-white"
-                          />
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-700 font-semibold">+/- PENYESUAIAN LAIN</span>
-                          <input
-                            type="number"
-                            value={lapAdjForm.penyesuaianLain}
-                            onChange={(e) => setLapAdjForm({ ...lapAdjForm, penyesuaianLain: e.target.value })}
-                            disabled={activeCabang === 'ALL'}
-                            className="w-32 px-2 py-0.5 border border-slate-300 rounded text-right font-bold bg-white"
-                          />
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-rose-700 font-semibold">− KLAIM BARANG HILANG/RUSAK</span>
-                          <input
-                            type="number"
-                            value={lapAdjForm.klaimBarang}
-                            onChange={(e) => setLapAdjForm({ ...lapAdjForm, klaimBarang: e.target.value })}
-                            disabled={activeCabang === 'ALL'}
-                            className="w-32 px-2 py-0.5 border border-rose-300 rounded text-right font-bold bg-white text-rose-700"
-                          />
-                        </div>
-
-                        <div className="flex justify-between text-indigo-800 font-bold pt-1">
-                          <span>− SUDAH SETOR TRANSFER PUSAT</span>
-                          <span>{fmtRp(lapRecon.totalSetorTransfer)}</span>
-                        </div>
-
-                        <input
-                          type="text"
-                          value={lapAdjForm.catatan}
-                          onChange={(e) => setLapAdjForm({ ...lapAdjForm, catatan: e.target.value })}
-                          disabled={activeCabang === 'ALL'}
-                          placeholder="Catatan penyesuaian (opsional)..."
-                          className="w-full px-2 py-1 border border-slate-300 rounded text-[11px] bg-white"
-                        />
-                      </div>
-
-                      {/* Saldo Akhir & Total Diterima Pusat */}
-                      <div className="border-t-2 border-slate-300 pt-2 space-y-1.5">
-                        <div className="flex justify-between font-extrabold text-slate-900">
-                          <span>SALDO AKHIR BULAN INI</span>
-                          <span>{fmtRp(Math.round(lapRecon.saldoAkhirBulan))}</span>
-                        </div>
-                        <div className="flex justify-between items-center bg-blue-950 text-white px-3 py-2 rounded-lg font-black text-xs">
-                          <span>TOTAL DITERIMA PUSAT</span>
-                          <span>{fmtRp(Math.round(lapRecon.totalDiterimaPusat))}</span>
-                        </div>
-                      </div>
-
-                      {activeCabang !== 'ALL' && (
-                        <button
-                          type="submit"
-                          disabled={savingLapAdj}
-                          className="w-full py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-sm"
-                        >
-                          {savingLapAdj ? 'Menyimpan...' : '💾 Simpan Penyesuaian Bulanan'}
-                        </button>
-                      )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="bg-white/95 text-slate-900 rounded-lg px-1 py-0.5 shadow-xs">
+                      {CabangSelectorCompact}
                     </div>
-                  )}
-                </form>
-              </div>
-
-              {/* Tabel Ringkasan Perbandingan Per Cabang */}
-              <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="bg-slate-50 px-3 py-2 border-b font-extrabold text-blue-950 text-xs">
-                  🏢 Ringkasan Performa &amp; Kewajiban Setor Per Cabang ({lapBulan})
+                    <div className="flex items-center gap-1.5 bg-white/10 border border-white/20 rounded-lg px-2.5 py-1">
+                      <label className="font-bold text-sky-200 text-[11px]">Periode:</label>
+                      <input
+                        type="month"
+                        value={lapBulan}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setLapBulan(val);
+                          if (val && lapDailyAdjForm.tanggal.slice(0, 7) !== val) {
+                            setLapDailyAdjForm((prev) => ({ ...prev, tanggal: `${val}-01` }));
+                          }
+                        }}
+                        className="bg-transparent font-extrabold text-white text-[11px] focus:outline-none [color-scheme:dark]"
+                      />
+                    </div>
+                    <button
+                      onClick={loadLaporan}
+                      className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-lg text-[11px] shadow-xs transition cursor-pointer"
+                    >
+                      {loadingLap ? 'Memuat...' : '↻ Muat Laporan'}
+                    </button>
+                  </div>
                 </div>
-                <div className="overflow-auto">
-                  <table className="w-full border-collapse whitespace-nowrap text-[11px]">
-                    <thead className="bg-blue-950 text-white">
-                      <tr>
-                        <th className="p-2 text-left">Cabang</th>
-                        <th className="p-2 text-center">Resi Terima</th>
-                        <th className="p-2 text-right">Kg Eq Terima</th>
-                        <th className="p-2 text-center">Rata2 LT</th>
-                        <th className="p-2 text-right">Omset Terima</th>
-                        <th className="p-2 text-right">Fee Terima</th>
-                        <th className="p-2 text-center">Resi Kirim</th>
-                        <th className="p-2 text-right">Omset Kirim</th>
-                        <th className="p-2 text-right">Fee Kirim</th>
-                        <th className="p-2 text-right">Kewajiban Setor</th>
-                        <th className="p-2 text-right">Setor Transfer</th>
+
+                {/* 2. RINGKASAN OMSET & FORM INPUT PENYESUAIAN (PROPORSIONAL PAS DI LAYAR) */}
+                <div className="grid grid-cols-1 xl:grid-cols-12 bg-slate-50/80 border-b border-slate-300 divide-y xl:divide-y-0 xl:divide-x divide-slate-200 shrink-0">
+                  {/* KOLOM 1 (3/12): OMSET BARANG TERIMA */}
+                  <div className="xl:col-span-3 px-3 py-2 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-extrabold text-sky-900 uppercase tracking-tight">
+                          📥 Omset Barang Terima
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 text-[9.5px] font-bold">
+                          {Number(volTerima.resi || 0).toLocaleString('id-ID')} Resi • {Number(volTerima.coly || 0).toLocaleString('id-ID')} Coly
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-baseline justify-between gap-1">
+                        <span className="text-[15px] font-black text-sky-950 tabular-nums">
+                          {fmtRp(totTerima)}
+                        </span>
+                        <span className="text-[9.5px] text-slate-500 font-semibold">
+                          {Number(volTerima.kg || 0).toLocaleString('id-ID')} Kg • {Number(volTerima.m3 || 0).toLocaleString('id-ID')} M3
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-1 pt-1 border-t border-slate-200/80 grid grid-cols-3 gap-1 text-[9.5px]">
+                      <div>
+                        <span className="text-slate-500 block">Tunai</span>
+                        <span className="font-bold text-slate-800 tabular-nums">
+                          {fmtRp(Number(lapDailyTotals?.terimaTunai || 0))}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Tujuan</span>
+                        <span className="font-bold text-slate-800 tabular-nums">
+                          {fmtRp(Number(lapDailyTotals?.terimaTujuan || 0))}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">VA</span>
+                        <span className="font-bold text-slate-800 tabular-nums">
+                          {fmtRp(Number(lapDailyTotals?.terimaVa || 0))}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* KOLOM 2 (3/12): OMSET BARANG KIRIM */}
+                  <div className="xl:col-span-3 px-3 py-2 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-extrabold text-teal-900 uppercase tracking-tight">
+                          📤 Omset Barang Kirim
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-900 text-[9.5px] font-bold">
+                          {Number(volKirim.resi || 0).toLocaleString('id-ID')} Resi • {Number(volKirim.coly || 0).toLocaleString('id-ID')} Coly
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-baseline justify-between gap-1">
+                        <span className="text-[15px] font-black text-teal-950 tabular-nums">
+                          {fmtRp(totKirim)}
+                        </span>
+                        <span className="text-[9.5px] text-slate-500 font-semibold">
+                          {Number(volKirim.kg || 0).toLocaleString('id-ID')} Kg • {Number(volKirim.m3 || 0).toLocaleString('id-ID')} M3
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-1 pt-1 border-t border-slate-200/80 grid grid-cols-3 gap-1 text-[9.5px]">
+                      <div>
+                        <span className="text-slate-500 block">Tunai</span>
+                        <span className="font-bold text-slate-800 tabular-nums">
+                          {fmtRp(Number(lapDailyTotals?.kirimTunai || 0))}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Tujuan</span>
+                        <span className="font-bold text-slate-800 tabular-nums">
+                          {fmtRp(Number(lapDailyTotals?.kirimTujuan || 0))}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">VA</span>
+                        <span className="font-bold text-slate-800 tabular-nums">
+                          {fmtRp(Number(lapDailyTotals?.kirimVa || 0))}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* KOLOM 3 (3/12): TOTAL PENDAPATAN, FEE & KEWAJIBAN SETOR */}
+                  <div className="xl:col-span-3 px-3 py-2 flex flex-col justify-between bg-blue-50/40">
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-extrabold text-blue-950 uppercase tracking-tight">
+                          💰 Total Pendapatan &amp; Setor
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[9.5px] font-bold">
+                          Fee: {fmtRp(Math.round(totFee))}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-baseline justify-between gap-1">
+                        <span className="text-[15px] font-black text-blue-950 tabular-nums">
+                          {fmtRp(totPendapatan)}
+                        </span>
+                        <span className="text-[9.5px] font-bold text-purple-800">
+                          Penyesuaian: {fmtRp(Math.round(totPenyesuaian))}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-1 pt-1 border-t border-slate-200/80 grid grid-cols-3 gap-1 text-[9.5px]">
+                      <div>
+                        <span className="text-slate-500 block">Fee Terima</span>
+                        <span className="font-bold text-emerald-700 tabular-nums">
+                          {fmtRp(Math.round(Number(lapDailyTotals?.feeTerima || 0)))}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Fee Kirim</span>
+                        <span className="font-bold text-emerald-700 tabular-nums">
+                          {fmtRp(Math.round(Number(lapDailyTotals?.feeKirim || 0)))}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Kewajiban Setor</span>
+                        <span className="font-extrabold text-blue-900 tabular-nums">
+                          {fmtRp(Math.round(totKewajiban))}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* KOLOM 4 (3/12): FORM INPUT PENYESUAIAN HARIAN */}
+                  <form
+                    onSubmit={tambahPenyesuaianHarian}
+                    className="xl:col-span-3 px-3 py-2 bg-purple-50/50 flex flex-col justify-between gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-extrabold text-purple-950 uppercase tracking-tight">
+                        📝 Input Penyesuaian Setoran
+                      </span>
+                      <span className="text-[9px] text-purple-700 font-semibold whitespace-nowrap">
+                        (+ tambah / − kurang)
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="date"
+                        required
+                        value={lapDailyAdjForm.tanggal}
+                        onChange={(e) => setLapDailyAdjForm({ ...lapDailyAdjForm, tanggal: e.target.value })}
+                        disabled={activeCabang === 'ALL'}
+                        className="w-full min-w-0 px-1.5 py-1 border border-slate-300 rounded bg-white text-[10.5px] font-bold text-slate-800"
+                      />
+                      <select
+                        value={lapDailyAdjForm.kategori}
+                        onChange={(e) => setLapDailyAdjForm({ ...lapDailyAdjForm, kategori: e.target.value })}
+                        disabled={activeCabang === 'ALL'}
+                        className="w-full min-w-0 px-1.5 py-1 border border-slate-300 rounded bg-white text-[10.5px] font-bold text-slate-800"
+                      >
+                        <option value="ORDER ATK">Order ATK &amp; Barcode</option>
+                        <option value="CICILAN KENDARAAN">Cicilan Kendaraan</option>
+                        <option value="KLAIM BARANG">Klaim Barang (-)</option>
+                        <option value="PENYESUAIAN LAIN">Penyesuaian Lain</option>
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-1">
+                      <input
+                        type="number"
+                        required
+                        placeholder="Nominal"
+                        value={lapDailyAdjForm.nominal}
+                        onChange={(e) => setLapDailyAdjForm({ ...lapDailyAdjForm, nominal: e.target.value })}
+                        disabled={activeCabang === 'ALL'}
+                        className="col-span-4 min-w-0 px-1.5 py-1 border border-slate-300 rounded bg-white text-[10.5px] font-extrabold text-right text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Keterangan..."
+                        value={lapDailyAdjForm.keterangan}
+                        onChange={(e) => setLapDailyAdjForm({ ...lapDailyAdjForm, keterangan: e.target.value })}
+                        disabled={activeCabang === 'ALL'}
+                        className="col-span-5 min-w-0 px-1.5 py-1 border border-slate-300 rounded bg-white text-[10.5px] text-slate-800"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingDailyAdj || activeCabang === 'ALL'}
+                        title={activeCabang === 'ALL' ? 'Pilih cabang spesifik untuk input penyesuaian' : 'Simpan penyesuaian'}
+                        className="col-span-3 px-1.5 py-1 bg-purple-800 hover:bg-purple-900 disabled:bg-slate-400 text-white font-bold rounded text-[10.5px] cursor-pointer truncate"
+                      >
+                        {savingDailyAdj ? '...' : '+ Simpan'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                {/* 3. SUB-HEADER TABEL HARIAN (TERKUNCI DI ATAS) */}
+                <div className="bg-slate-100 px-3.5 py-1.5 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <span className="font-extrabold text-slate-800 text-[11px]">
+                    📅 Rincian Harian Omset, Fee, Penyesuaian &amp; Kewajiban Setor ({lapBulan})
+                  </span>
+                  <span className="text-[10px] text-slate-600 font-medium">
+                    Kewajiban Setor = (Tujuan Terima − Fee Terima) + (Tunai Kirim − Fee Kirim) + Penyesuaian
+                  </span>
+                </div>
+
+                {/* 4. TABEL REKAP HARIAN 1 BULAN PENUH (LEBAR KOLOM PADAT & PAS DI LAYAR) */}
+                <div className="overflow-auto flex-1 min-h-0">
+                  <table className="w-full table-fixed border-collapse whitespace-nowrap text-[10px]">
+                    <colgroup>
+                      <col className="w-[62px]" />
+                      <col className="w-[64px]" />
+                      <col className="w-[68px]" />
+                      <col className="w-[62px]" />
+                      <col className="w-[72px]" />
+                      <col className="w-[64px]" />
+                      <col className="w-[64px]" />
+                      <col className="w-[62px]" />
+                      <col className="w-[70px]" />
+                      <col className="w-[66px]" />
+                      <col className="w-[62px]" />
+                      <col className="w-[64px]" />
+                      <col className="w-[105px]" />
+                      <col className="w-[76px]" />
+                      <col className="w-[74px]" />
+                      <col className="w-[74px]" />
+                    </colgroup>
+                    <thead className="sticky top-0 z-20">
+                      <tr className="text-white text-[9.5px] leading-tight">
+                        <th
+                          rowSpan={2}
+                          className="sticky left-0 z-30 py-1.5 px-1 bg-slate-900 border-r border-slate-700 text-center"
+                        >
+                          TANGGAL
+                        </th>
+                        <th colSpan={4} className="py-1 px-1 bg-sky-900 border-r border-sky-700 text-center">
+                          OMSET TERIMA - TERKIRIM
+                        </th>
+                        <th colSpan={4} className="py-1 px-1 bg-teal-900 border-r border-teal-700 text-center">
+                          OMSET KIRIM
+                        </th>
+                        <th rowSpan={2} className="py-1.5 px-1 bg-emerald-900 border-r border-emerald-700 text-right">
+                          FEE TERIMA
+                        </th>
+                        <th rowSpan={2} className="py-1.5 px-1 bg-emerald-800 border-r border-emerald-700 text-right">
+                          FEE KIRIM
+                        </th>
+                        <th colSpan={2} className="py-1 px-1 bg-purple-900 border-r border-purple-700 text-center">
+                          PENYESUAIAN
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="py-1 px-1.5 bg-blue-950 border-r border-blue-800 text-right whitespace-normal"
+                        >
+                          KEWAJIBAN
+                          <br />
+                          SETOR
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="py-1 px-1 bg-amber-800 border-r border-amber-700 text-right whitespace-normal"
+                        >
+                          ESTIMASI
+                          <br />
+                          (H+4)
+                        </th>
+                        <th rowSpan={2} className="py-1.5 px-1.5 bg-indigo-900 text-right">
+                          SETOR PUSAT
+                        </th>
+                      </tr>
+                      <tr className="text-white text-[9px] leading-tight">
+                        <th className="py-1 px-1 bg-sky-800 border-r border-sky-700 text-right">TUNAI</th>
+                        <th className="py-1 px-1 bg-sky-800 border-r border-sky-700 text-right">TUJUAN</th>
+                        <th className="py-1 px-1 bg-sky-800 border-r border-sky-700 text-right">VA</th>
+                        <th className="py-1 px-1.5 bg-sky-950 border-r border-sky-700 text-right">TOTAL</th>
+                        <th className="py-1 px-1 bg-teal-800 border-r border-teal-700 text-right">TUNAI</th>
+                        <th className="py-1 px-1 bg-teal-800 border-r border-teal-700 text-right">TUJUAN</th>
+                        <th className="py-1 px-1 bg-teal-800 border-r border-teal-700 text-right">VA</th>
+                        <th className="py-1 px-1.5 bg-teal-950 border-r border-teal-700 text-right">TOTAL</th>
+                        <th className="py-1 px-1 bg-purple-800 border-r border-purple-700 text-right">NOMINAL</th>
+                        <th className="py-1 px-1.5 bg-purple-950 border-r border-purple-700 text-left">KETERANGAN</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {lapRows.map((r) => (
-                        <tr key={r.cabang} className="hover:bg-slate-50">
-                          <td className="p-2 font-extrabold text-blue-950">{r.cabang}</td>
-                          <td className="p-2 text-center font-bold">{r.resiTerimaSelesai}</td>
-                          <td className="p-2 text-right">{r.kgTerima.toLocaleString('id-ID')}</td>
-                          <td className="p-2 text-center font-bold">{r.rataLt} Hr</td>
-                          <td className="p-2 text-right">{fmtRp(r.omzetTerima || 0)}</td>
-                          <td className="p-2 text-right font-extrabold text-emerald-700">{fmtRp(Math.round(r.feeTerima))}</td>
-                          <td className="p-2 text-center">{r.resiKirim}</td>
-                          <td className="p-2 text-right">{fmtRp(r.omzetKirim)}</td>
-                          <td className="p-2 text-right font-extrabold text-emerald-700">{fmtRp(Math.round(r.feeKirim || 0))}</td>
-                          <td className="p-2 text-right font-extrabold text-blue-900">{fmtRp(Math.round(r.kewajibanSetor || 0))}</td>
-                          <td className="p-2 text-right font-bold text-indigo-800">{fmtRp(r.setorTransfer || 0)}</td>
+                    <tbody className="divide-y divide-slate-200 tabular-nums">
+                      {loadingLap ? (
+                        <tr>
+                          <td colSpan={16} className="p-6 text-center text-slate-500 font-semibold">
+                            Menghitung laporan harian &amp; bulanan...
+                          </td>
                         </tr>
-                      ))}
+                      ) : (
+                        lapDailyRows.map((d) => {
+                          const hasAct =
+                            d.terimaTotal > 0 ||
+                            d.kirimTotal > 0 ||
+                            d.penyesuaianNominal !== 0 ||
+                            d.setorPusatTransfer > 0 ||
+                            d.estimasiSetorH4 > 0;
+                          return (
+                            <tr
+                              key={d.tanggalISO}
+                              className={hasAct ? 'hover:bg-sky-50/70 bg-white' : 'text-slate-400 bg-slate-50/40'}
+                            >
+                              <td className="sticky left-0 z-10 bg-inherit py-1.5 px-1 font-bold text-center border-r border-slate-200 text-slate-800">
+                                {d.tanggal}
+                              </td>
+                              <td className="py-1.5 px-1 text-right truncate">{d.terimaTunai ? d.terimaTunai.toLocaleString('id-ID') : '-'}</td>
+                              <td className="py-1.5 px-1 text-right truncate">{d.terimaTujuan ? d.terimaTujuan.toLocaleString('id-ID') : '-'}</td>
+                              <td className="py-1.5 px-1 text-right truncate">{d.terimaVa ? d.terimaVa.toLocaleString('id-ID') : '-'}</td>
+                              <td className="py-1.5 px-1.5 text-right font-bold bg-sky-50/60 border-r border-slate-200 text-sky-950 truncate">
+                                {d.terimaTotal ? d.terimaTotal.toLocaleString('id-ID') : '-'}
+                              </td>
+
+                              <td className="py-1.5 px-1 text-right truncate">{d.kirimTunai ? d.kirimTunai.toLocaleString('id-ID') : '-'}</td>
+                              <td className="py-1.5 px-1 text-right truncate">{d.kirimTujuan ? d.kirimTujuan.toLocaleString('id-ID') : '-'}</td>
+                              <td className="py-1.5 px-1 text-right truncate">{d.kirimVa ? d.kirimVa.toLocaleString('id-ID') : '-'}</td>
+                              <td className="py-1.5 px-1.5 text-right font-bold bg-teal-50/60 border-r border-slate-200 text-teal-950 truncate">
+                                {d.kirimTotal ? d.kirimTotal.toLocaleString('id-ID') : '-'}
+                              </td>
+
+                              <td className="py-1.5 px-1 text-right text-emerald-700 font-semibold truncate">
+                                {d.feeTerima ? Math.round(d.feeTerima).toLocaleString('id-ID') : '-'}
+                              </td>
+                              <td className="py-1.5 px-1 text-right text-emerald-700 font-semibold border-r border-slate-200 truncate">
+                                {d.feeKirim ? Math.round(d.feeKirim).toLocaleString('id-ID') : '-'}
+                              </td>
+
+                              {/* 2 KOLOM PENYESUAIAN */}
+                              <td className="py-1.5 px-1 text-right font-bold text-purple-800 bg-purple-50/40 border-r border-slate-200 truncate">
+                                {d.penyesuaianNominal ? Math.round(d.penyesuaianNominal).toLocaleString('id-ID') : '-'}
+                              </td>
+                              <td className="py-1.5 px-1.5 text-left text-slate-700 bg-purple-50/30 border-r border-slate-200 truncate">
+                                {d.penyesuaianItems && d.penyesuaianItems.length > 0 ? (
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="truncate" title={d.penyesuaianKeterangan}>
+                                      {d.penyesuaianKeterangan}
+                                    </span>
+                                    {d.penyesuaianItems.map((item: any) => (
+                                      <button
+                                        key={item.id}
+                                        type="button"
+                                        onClick={() => hapusPenyesuaianHarian(item.id)}
+                                        title={`Hapus: ${item.kategori} (${item.nominal.toLocaleString('id-ID')})`}
+                                        className="text-rose-600 hover:text-rose-800 font-black text-[10px] shrink-0 cursor-pointer"
+                                      >
+                                        ×
+                                      </button>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  '-'
+                                )}
+                              </td>
+
+                              <td className="py-1.5 px-1.5 text-right font-extrabold text-blue-900 bg-blue-50/40 border-r border-slate-200 truncate">
+                                {d.kewajibanSetor ? Math.round(d.kewajibanSetor).toLocaleString('id-ID') : '-'}
+                              </td>
+                              <td className="py-1.5 px-1 text-right font-semibold text-amber-800 bg-amber-50/40 border-r border-slate-200 truncate">
+                                {d.estimasiSetorH4 ? Math.round(d.estimasiSetorH4).toLocaleString('id-ID') : '-'}
+                              </td>
+                              <td className="py-1.5 px-1.5 text-right font-extrabold text-indigo-800 bg-indigo-50/40 truncate">
+                                {d.setorPusatTransfer ? d.setorPusatTransfer.toLocaleString('id-ID') : '-'}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
                     </tbody>
+                    {lapDailyTotals && (
+                      <tfoot className="sticky bottom-0 z-20 bg-slate-900 text-white font-extrabold text-[10px] tabular-nums">
+                        <tr>
+                          <td className="sticky left-0 z-30 bg-slate-900 py-2 px-1 text-center border-r border-slate-700">
+                            TOTAL
+                          </td>
+                          <td className="py-2 px-1 text-right truncate">{lapDailyTotals.terimaTunai.toLocaleString('id-ID')}</td>
+                          <td className="py-2 px-1 text-right truncate">{lapDailyTotals.terimaTujuan.toLocaleString('id-ID')}</td>
+                          <td className="py-2 px-1 text-right truncate">{lapDailyTotals.terimaVa.toLocaleString('id-ID')}</td>
+                          <td className="py-2 px-1.5 text-right bg-sky-950 border-r border-slate-700 truncate">
+                            {lapDailyTotals.terimaTotal.toLocaleString('id-ID')}
+                          </td>
+                          <td className="py-2 px-1 text-right truncate">{lapDailyTotals.kirimTunai.toLocaleString('id-ID')}</td>
+                          <td className="py-2 px-1 text-right truncate">{lapDailyTotals.kirimTujuan.toLocaleString('id-ID')}</td>
+                          <td className="py-2 px-1 text-right truncate">{lapDailyTotals.kirimVa.toLocaleString('id-ID')}</td>
+                          <td className="py-2 px-1.5 text-right bg-teal-950 border-r border-slate-700 truncate">
+                            {lapDailyTotals.kirimTotal.toLocaleString('id-ID')}
+                          </td>
+                          <td className="py-2 px-1 text-right text-emerald-300 truncate">
+                            {Math.round(lapDailyTotals.feeTerima).toLocaleString('id-ID')}
+                          </td>
+                          <td className="py-2 px-1 text-right text-emerald-300 border-r border-slate-700 truncate">
+                            {Math.round(lapDailyTotals.feeKirim).toLocaleString('id-ID')}
+                          </td>
+                          <td className="py-2 px-1 text-right text-purple-300 border-r border-slate-700 truncate">
+                            {Math.round(lapDailyTotals.penyesuaianNominal || 0).toLocaleString('id-ID')}
+                          </td>
+                          <td className="py-2 px-1.5 text-left text-purple-200 border-r border-slate-700 text-[9.5px] truncate">
+                            Penyesuaian
+                          </td>
+                          <td className="py-2 px-1.5 text-right text-sky-300 border-r border-slate-700 truncate">
+                            {Math.round(lapDailyTotals.kewajibanSetor).toLocaleString('id-ID')}
+                          </td>
+                          <td className="py-2 px-1 text-right text-amber-300 border-r border-slate-700 truncate">
+                            {Math.round(lapDailyTotals.estimasiSetorH4).toLocaleString('id-ID')}
+                          </td>
+                          <td className="py-2 px-1.5 text-right text-indigo-300 truncate">
+                            {lapDailyTotals.setorPusatTransfer.toLocaleString('id-ID')}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
           
           {/* ==================== 10. KAS PENAMPUNG (ACCOUNTING HOLDER) ==================== */}
           {activeMenu === 'penampung' && (
