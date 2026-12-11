@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CABANG_LIST } from '@/lib/db';
 import { UserSession } from '@/lib/auth';
@@ -208,7 +208,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   const [savedSaldoAktualMap, setSavedSaldoAktualMap] = useState<Record<string, number>>({});
 
   // ================= 6. ABSENSI & PAYROLL (HR) =================
-  const [hrSubTab, setHrSubTab] = useState<'absensi' | 'payroll' | 'karyawan'>('absensi');
+  const [hrSubTab, setHrSubTab] = useState<'gas_recap' | 'absensi' | 'payroll' | 'karyawan'>('gas_recap');
   const [hrPeriode, setHrPeriode] = useState(() => new Date().toISOString().slice(0, 7));
   const [hrTanggal, setHrTanggal] = useState(() => new Date().toISOString().slice(0, 10));
   const [employees, setEmployees] = useState<any[]>([]);
@@ -567,6 +567,39 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
       setLoadingHr(false);
     }
   }, [activeCabang, hrPeriode, hrTanggal]);
+
+  const [gasHrData, setGasHrData] = useState<{
+    absensiRecap: any[];
+    payrollRecap: any[];
+  }>({
+    absensiRecap: [],
+    payrollRecap: [],
+  });
+  const [expandedPayrollId, setExpandedPayrollId] = useState<number | null>(null);
+
+  const loadGasHr = useCallback(async () => {
+    try {
+      const res = await fetch(
+        `/api/hr/sync-gas?cabang=${encodeURIComponent(activeCabang)}&periode=${encodeURIComponent(hrPeriode)}`
+      );
+      const data = await res.json();
+      if (data.ok) {
+        setGasHrData({
+          absensiRecap: data.absensiRecap || [],
+          payrollRecap: data.payrollRecap || [],
+        });
+      }
+    } catch (err) {
+      console.error('loadGasHr error:', err);
+    }
+  }, [activeCabang, hrPeriode]);
+
+  useEffect(() => {
+    if (activeMenu === 'hr') {
+      loadHr();
+      loadGasHr();
+    }
+  }, [activeMenu, activeCabang, hrPeriode, hrTanggal, loadHr, loadGasHr]);
 
   const loadArmada = useCallback(async () => {
     setLoadingArmada(true);
@@ -4742,14 +4775,24 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
             <div className="space-y-4">
               {/* SUB-NAVIGASI HR */}
               <div className="bg-white rounded-lg border border-slate-200 p-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    onClick={() => setHrSubTab('gas_recap' as any)}
+                    className={`px-3 py-1.5 rounded font-bold ${
+                      (hrSubTab as string) === 'gas_recap'
+                        ? 'bg-teal-800 text-white'
+                        : 'bg-teal-50 text-teal-900 border border-teal-200'
+                    }`}
+                  >
+                    🔗 Performa &amp; Payroll GAS ({gasHrData.absensiRecap.length})
+                  </button>
                   <button
                     onClick={() => setHrSubTab('absensi')}
                     className={`px-3 py-1.5 rounded font-bold ${
                       hrSubTab === 'absensi' ? 'bg-blue-900 text-white' : 'bg-slate-100 text-slate-700'
                     }`}
                   >
-                    🗓️ Absensi Harian
+                    🗓️ Absensi Manual
                   </button>
                   <button
                     onClick={() => setHrSubTab('payroll')}
@@ -4757,7 +4800,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                       hrSubTab === 'payroll' ? 'bg-blue-900 text-white' : 'bg-slate-100 text-slate-700'
                     }`}
                   >
-                    💵 Rekap &amp; Slip Payroll Bulanan
+                    💵 Slip Payroll Manual
                   </button>
                   <button
                     onClick={() => setHrSubTab('karyawan')}
@@ -4770,7 +4813,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {CabangSelectorCompact}  {/* <--- TARUH DI SINI */}
+                  {CabangSelectorCompact}
                   {hrSubTab === 'absensi' && (
                     <input
                       type="date"
@@ -4786,13 +4829,345 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                     className="px-2 py-1 border rounded font-bold"
                   />
                   <button
-                    onClick={loadHr}
-                    className="px-3 py-1 bg-blue-800 text-white font-bold rounded"
+                    onClick={() => {
+                      loadHr();
+                      loadGasHr();
+                    }}
+                    className="px-3 py-1 bg-blue-800 text-white font-bold rounded cursor-pointer"
                   >
                     🔄 Refresh
                   </button>
                 </div>
               </div>
+
+              {/* SUB-TAB GAS: REKAP PERFORMA ABSENSI & PAYROLL MINGGUAN DARI GAS */}
+              {(hrSubTab as string) === 'gas_recap' && (() => {
+                const absList = gasHrData.absensiRecap;
+                const payList = gasHrData.payrollRecap;
+
+                const totalKaryawanGas = absList.length;
+                const avgDisiplin =
+                  totalKaryawanGas > 0
+                    ? Math.round(
+                        absList.reduce((s, a) => s + Number(a.skor_disiplin || 0), 0) / totalKaryawanGas
+                      )
+                    : 0;
+                const totalTerlambat = absList.reduce((s, a) => s + Number(a.terlambat || 0), 0);
+                const totalAlpha = absList.reduce((s, a) => s + Number(a.alpha || 0), 0);
+                const totalGajiTersinkron = payList.reduce(
+                  (s, p) => s + Number(p.total_gaji_bersih || 0),
+                  0
+                );
+
+                // Ringkasan Performa Per Cabang
+                const cabangMap: Record<string, any> = {};
+                absList.forEach((a) => {
+                  const c = String(a.cabang || 'LAINNYA');
+                  if (!cabangMap[c]) {
+                    cabangMap[c] = {
+                      cabang: c,
+                      karyawan: 0,
+                      hadir: 0,
+                      terlambat: 0,
+                      izinSakit: 0,
+                      alpha: 0,
+                      lembur: 0,
+                      skorSum: 0,
+                    };
+                  }
+                  cabangMap[c].karyawan += 1;
+                  cabangMap[c].hadir += Number(a.hadir || 0);
+                  cabangMap[c].terlambat += Number(a.terlambat || 0);
+                  cabangMap[c].izinSakit += Number(a.izin_sakit || 0);
+                  cabangMap[c].alpha += Number(a.alpha || 0);
+                  cabangMap[c].lembur += Number(a.jam_lembur || 0);
+                  cabangMap[c].skorSum += Number(a.skor_disiplin || 0);
+                });
+                const cabangSummary = Object.values(cabangMap);
+
+                return (
+                  <div className="space-y-4">
+                    {/* 4 Kartu KPI Sinkronisasi GAS */}
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-[11px]">
+                      <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
+                        <div className="text-slate-500 font-semibold">Karyawan Tersinkron (GAS)</div>
+                        <div className="text-base font-black text-slate-900 mt-0.5">
+                          {totalKaryawanGas} Orang
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">Periode {hrPeriode}</div>
+                      </div>
+                      <div className="bg-white p-3 rounded-lg border border-teal-200 shadow-sm">
+                        <div className="text-teal-700 font-semibold">Rata-Rata Skor Disiplin</div>
+                        <div className="text-base font-black text-teal-900 mt-0.5">{avgDisiplin}%</div>
+                        <div className="text-[10px] text-teal-700 mt-0.5">
+                          Telat: {totalTerlambat}x • Alpha: {totalAlpha} hr
+                        </div>
+                      </div>
+                      <div className="bg-white p-3 rounded-lg border border-blue-200 shadow-sm">
+                        <div className="text-blue-700 font-semibold">Total Payroll Masuk Kas</div>
+                        <div className="text-base font-black text-blue-950 mt-0.5">
+                          {fmtRp(totalGajiTersinkron)}
+                        </div>
+                        <div className="text-[10px] text-blue-700 mt-0.5">
+                          {payList.length} Periode Mingguan
+                        </div>
+                      </div>
+                      <div className="bg-teal-50/70 p-3 rounded-lg border border-teal-200 shadow-sm">
+                        <div className="text-teal-900 font-bold">Status Koneksi GAS</div>
+                        <div className="text-xs font-extrabold text-emerald-700 mt-1">
+                          ● Endpoint Webhook Aktif
+                        </div>
+                        <div className="text-[10px] text-slate-600 mt-0.5">
+                          Kasbon &amp; Gaji otomatis masuk Kas Gudang
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Ringkasan Performa Per Cabang */}
+                    {cabangSummary.length > 0 && (
+                      <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5">
+                        <h3 className="font-bold text-xs text-slate-800 mb-2">
+                          🏢 Rekapitulasi Performa Kehadiran Tiap Cabang — {hrPeriode}
+                        </h3>
+                        <div className="overflow-auto border border-slate-200 rounded">
+                          <table className="w-full text-[11px] border-collapse whitespace-nowrap">
+                            <thead className="bg-slate-800 text-white">
+                              <tr>
+                                <th className="p-2 text-left">Cabang</th>
+                                <th className="p-2 text-center">Jml Karyawan</th>
+                                <th className="p-2 text-center">Total Hadir</th>
+                                <th className="p-2 text-center">Terlambat</th>
+                                <th className="p-2 text-center">Izin / Sakit</th>
+                                <th className="p-2 text-center">Alpha</th>
+                                <th className="p-2 text-center">Total Lembur</th>
+                                <th className="p-2 text-center">Rata-Rata Disiplin</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200">
+                              {cabangSummary.map((c: any) => {
+                                const avg = c.karyawan > 0 ? Math.round(c.skorSum / c.karyawan) : 0;
+                                return (
+                                  <tr key={c.cabang} className="hover:bg-slate-50">
+                                    <td className="p-1.5 font-bold text-blue-950">{c.cabang}</td>
+                                    <td className="p-1.5 text-center">{c.karyawan}</td>
+                                    <td className="p-1.5 text-center font-bold text-emerald-700">
+                                      {c.hadir} Hr
+                                    </td>
+                                    <td className="p-1.5 text-center text-amber-700 font-semibold">
+                                      {c.terlambat}x
+                                    </td>
+                                    <td className="p-1.5 text-center">{c.izinSakit} Hr</td>
+                                    <td className="p-1.5 text-center text-rose-700 font-bold">
+                                      {c.alpha} Hr
+                                    </td>
+                                    <td className="p-1.5 text-center">{c.lembur} Jam</td>
+                                    <td className="p-1.5 text-center">
+                                      <span
+                                        className={`px-2 py-0.5 rounded font-extrabold ${
+                                          avg >= 90
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : avg >= 75
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-rose-100 text-rose-800'
+                                        }`}
+                                      >
+                                        {avg}%
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Tabel Performa Absensi Tiap Karyawan */}
+                    <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5">
+                      <h3 className="font-bold text-xs text-slate-800 mb-2">
+                        👤 Rincian Performa Absensi Tiap Karyawan (Sync GAS) — {hrPeriode}
+                      </h3>
+                      <div className="overflow-auto max-h-80 border border-slate-200 rounded">
+                        <table className="w-full text-[11px] border-collapse whitespace-nowrap">
+                          <thead className="bg-blue-950 text-white sticky top-0">
+                            <tr>
+                              <th className="p-2 text-left">Cabang</th>
+                              <th className="p-2 text-left">Nama Karyawan</th>
+                              <th className="p-2 text-left">Jabatan</th>
+                              <th className="p-2 text-center">Hari Kerja</th>
+                              <th className="p-2 text-center">Hadir</th>
+                              <th className="p-2 text-center">Telat</th>
+                              <th className="p-2 text-center">Izin/Sakit</th>
+                              <th className="p-2 text-center">Alpha</th>
+                              <th className="p-2 text-center">Lembur</th>
+                              <th className="p-2 text-center">Skor Disiplin</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {absList.length === 0 ? (
+                              <tr>
+                                <td colSpan={10} className="p-4 text-center text-slate-500">
+                                  Belum ada kiriman rekap absensi dari GAS untuk periode {hrPeriode}.
+                                </td>
+                              </tr>
+                            ) : (
+                              absList.map((a) => {
+                                const skor = Number(a.skor_disiplin || 0);
+                                return (
+                                  <tr key={a.id} className="hover:bg-slate-50">
+                                    <td className="p-1.5 font-semibold">{a.cabang}</td>
+                                    <td className="p-1.5 font-bold text-slate-900">{a.nama}</td>
+                                    <td className="p-1.5 text-slate-600">{a.jabatan || '-'}</td>
+                                    <td className="p-1.5 text-center">{a.hari_kerja}</td>
+                                    <td className="p-1.5 text-center font-bold text-emerald-700">
+                                      {a.hadir}
+                                    </td>
+                                    <td className="p-1.5 text-center text-amber-700">{a.terlambat}</td>
+                                    <td className="p-1.5 text-center">{a.izin_sakit}</td>
+                                    <td className="p-1.5 text-center font-bold text-rose-700">
+                                      {a.alpha}
+                                    </td>
+                                    <td className="p-1.5 text-center">{a.jam_lembur} Jam</td>
+                                    <td className="p-1.5 text-center">
+                                      <span
+                                        className={`px-2 py-0.5 rounded font-extrabold ${
+                                          skor >= 90
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : skor >= 75
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-rose-100 text-rose-800'
+                                        }`}
+                                      >
+                                        {skor}%
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Riwayat Sinkronisasi Payroll Mingguan GAS -> Kas Gudang */}
+                    <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5">
+                      <h3 className="font-bold text-xs text-slate-800 mb-2">
+                        💵 Riwayat Payroll Mingguan GAS (Otomatis Tercatat ke Kas Gudang) — {hrPeriode}
+                      </h3>
+                      <div className="overflow-auto border border-slate-200 rounded">
+                        <table className="w-full text-[11px] border-collapse whitespace-nowrap">
+                          <thead className="bg-teal-900 text-white">
+                            <tr>
+                              <th className="p-2 text-left">Tgl Bayar</th>
+                              <th className="p-2 text-left">Periode Mingguan</th>
+                              <th className="p-2 text-left">Lokasi Bayar (Kas)</th>
+                              <th className="p-2 text-center">Jml Karyawan</th>
+                              <th className="p-2 text-right">Gaji Kotor</th>
+                              <th className="p-2 text-right">Pot. Kasbon</th>
+                              <th className="p-2 text-right">Gaji Bersih (Keluar Kas)</th>
+                              <th className="p-2 text-center">Rincian</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {payList.length === 0 ? (
+                              <tr>
+                                <td colSpan={8} className="p-4 text-center text-slate-500">
+                                  Belum ada sinkronisasi payroll mingguan dari GAS pada bulan {hrPeriode}.
+                                </td>
+                              </tr>
+                            ) : (
+                              payList.map((p) => (
+                                <React.Fragment key={p.id}>
+                                  <tr className="hover:bg-teal-50/40">
+                                    <td className="p-1.5 font-semibold">{p.tgl_bayar}</td>
+                                    <td className="p-1.5 font-bold text-slate-900">
+                                      {p.periode_label || p.sync_id}
+                                    </td>
+                                    <td className="p-1.5">
+                                      <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 font-bold text-[10px]">
+                                        {p.lokasi_bayar}
+                                      </span>
+                                    </td>
+                                    <td className="p-1.5 text-center font-bold">
+                                      {p.total_karyawan} Org
+                                    </td>
+                                    <td className="p-1.5 text-right">{fmtRp(p.total_gaji_kotor)}</td>
+                                    <td className="p-1.5 text-right text-rose-700">
+                                      -{fmtRp(p.total_potongan_kasbon)}
+                                    </td>
+                                    <td className="p-1.5 text-right font-black text-teal-950">
+                                      {fmtRp(p.total_gaji_bersih)}
+                                    </td>
+                                    <td className="p-1.5 text-center">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setExpandedPayrollId(
+                                            expandedPayrollId === p.id ? null : p.id
+                                          )
+                                        }
+                                        className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-bold text-slate-800 cursor-pointer"
+                                      >
+                                        {expandedPayrollId === p.id ? '▲ Tutup' : '▼ Detail Slip'}
+                                      </button>
+                                    </td>
+                                  </tr>
+                                  {expandedPayrollId === p.id && Array.isArray(p.details) && (
+                                    <tr>
+                                      <td colSpan={8} className="bg-slate-50 p-2.5">
+                                        <div className="border border-slate-200 rounded bg-white overflow-auto">
+                                          <table className="w-full text-[10px] border-collapse">
+                                            <thead className="bg-slate-200 text-slate-800">
+                                              <tr>
+                                                <th className="p-1.5 text-left">Nama</th>
+                                                <th className="p-1.5 text-left">Jabatan</th>
+                                                <th className="p-1.5 text-right">Gaji Pokok</th>
+                                                <th className="p-1.5 text-right">Tunjangan</th>
+                                                <th className="p-1.5 text-right">Lembur</th>
+                                                <th className="p-1.5 text-right">Pot. Kasbon</th>
+                                                <th className="p-1.5 text-right">Gaji Bersih</th>
+                                              </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100">
+                                              {p.details.map((d: any, idx: number) => (
+                                                <tr key={idx}>
+                                                  <td className="p-1.5 font-bold">{d.nama}</td>
+                                                  <td className="p-1.5">{d.jabatan || '-'}</td>
+                                                  <td className="p-1.5 text-right">
+                                                    {fmtRp(d.gajiPokok || 0)}
+                                                  </td>
+                                                  <td className="p-1.5 text-right">
+                                                    {fmtRp(d.tunjangan || 0)}
+                                                  </td>
+                                                  <td className="p-1.5 text-right">
+                                                    {fmtRp(d.lembur || 0)}
+                                                  </td>
+                                                  <td className="p-1.5 text-right text-rose-700">
+                                                    -{fmtRp(d.kasbon || 0)}
+                                                  </td>
+                                                  <td className="p-1.5 text-right font-extrabold text-blue-950">
+                                                    {fmtRp(d.gajiBersih || 0)}
+                                                  </td>
+                                                </tr>
+                                              ))}
+                                            </tbody>
+                                          </table>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </React.Fragment>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* SUB-TAB 1: ABSENSI HARIAN */}
               {hrSubTab === 'absensi' && (
@@ -4962,7 +5337,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                         type="text"
                         value={karyNik}
                         onChange={(e) => setKaryNik(e.target.value)}
-                        placeholder="BRK-01"
+                        placeholder="EMP-01"
                         className="w-full px-2 py-1.5 border rounded uppercase"
                       />
                     </div>
