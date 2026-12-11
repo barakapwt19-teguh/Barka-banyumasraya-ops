@@ -50,17 +50,21 @@ async function ensureGasSyncTables() {
   const cols = new Set(info.rows.map((r) => String(r.name || '').toLowerCase()));
   if (!cols.has('external_ref')) {
     try {
-      await db.execute(`ALTER TABLE kas_gudang ADD COLUMN external_ref TEXT DEFAULT ''`);
+      await db.execute(`ALTER TABLE kas_gudang ADD COLUMN external_ref TEXT DEFAULT NULL`);
     } catch {
       // Abaikan jika kolom sudah ada
     }
   }
+
+  // Pastikan tidak ada string kosong '' yang bentrok saat dibuat UNIQUE INDEX
+  await db.execute(`UPDATE kas_gudang SET external_ref = NULL WHERE external_ref = ''`);
+
+  // Hapus index lama jika sempat terbuat sebagai partial index, lalu buat UNIQUE INDEX penuh
   try {
-    await db.execute(
-      `CREATE UNIQUE INDEX IF NOT EXISTS idx_kas_external_ref ON kas_gudang(external_ref) WHERE external_ref IS NOT NULL AND external_ref != ''`
-    );
+    await db.execute(`DROP INDEX IF EXISTS idx_kas_external_ref`);
+    await db.execute(`CREATE UNIQUE INDEX IF NOT EXISTS idx_kas_external_ref ON kas_gudang(external_ref)`);
   } catch {
-    // Abaikan jika index sudah ada
+    // Abaikan jika sudah sesuai
   }
 }
 
