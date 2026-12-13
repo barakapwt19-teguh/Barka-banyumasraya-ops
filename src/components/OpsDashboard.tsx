@@ -571,9 +571,13 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   const [gasHrData, setGasHrData] = useState<{
     absensiRecap: any[];
     payrollRecap: any[];
+    kasbonRecap: any[];
+    cicilanRecap: any[];
   }>({
     absensiRecap: [],
     payrollRecap: [],
+    kasbonRecap: [],
+    cicilanRecap: [],
   });
   const [expandedPayrollId, setExpandedPayrollId] = useState<number | null>(null);
 
@@ -587,6 +591,8 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
         setGasHrData({
           absensiRecap: data.absensiRecap || [],
           payrollRecap: data.payrollRecap || [],
+          kasbonRecap: data.kasbonRecap || [],
+          cicilanRecap: data.cicilanRecap || [],
         });
       }
     } catch (err) {
@@ -4840,10 +4846,12 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                 </div>
               </div>
 
-              {/* SUB-TAB GAS: REKAP PERFORMA ABSENSI & PAYROLL MINGGUAN DARI GAS */}
+              {/* SUB-TAB GAS: REKAP PERFORMA ABSENSI, KASBON, CICILAN & PAYROLL MINGGUAN DARI GAS */}
               {(hrSubTab as string) === 'gas_recap' && (() => {
-                const absList = gasHrData.absensiRecap;
-                const payList = gasHrData.payrollRecap;
+                const absList = gasHrData.absensiRecap || [];
+                const payList = gasHrData.payrollRecap || [];
+                const kasbonList = gasHrData.kasbonRecap || [];
+                const cicilanList = gasHrData.cicilanRecap || [];
 
                 const totalKaryawanGas = absList.length;
                 const avgDisiplin =
@@ -4858,6 +4866,14 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                   (s, p) => s + Number(p.total_gaji_bersih || 0),
                   0
                 );
+                const totalKasbonBulanIni = kasbonList.reduce(
+                  (s, k) => s + Number(k.nominal_kasbon || 0),
+                  0
+                );
+                const totalCicilanBulanIni = cicilanList.reduce(
+                  (s, c) => s + Number(c.nominal_cicilan || 0),
+                  0
+                );
 
                 // Ringkasan Performa Per Cabang
                 const cabangMap: Record<string, any> = {};
@@ -4868,6 +4884,8 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                       cabang: c,
                       karyawan: 0,
                       hadir: 0,
+                      kerjaPagi: 0,
+                      uangMakan: 0,
                       terlambat: 0,
                       izinSakit: 0,
                       alpha: 0,
@@ -4877,6 +4895,8 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                   }
                   cabangMap[c].karyawan += 1;
                   cabangMap[c].hadir += Number(a.hadir || 0);
+                  cabangMap[c].kerjaPagi += Number(a.kerja_pagi || 0);
+                  cabangMap[c].uangMakan += Number(a.uang_makan || 0);
                   cabangMap[c].terlambat += Number(a.terlambat || 0);
                   cabangMap[c].izinSakit += Number(a.izin_sakit || 0);
                   cabangMap[c].alpha += Number(a.alpha || 0);
@@ -4890,17 +4910,21 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                     {/* 4 Kartu KPI Sinkronisasi GAS */}
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-[11px]">
                       <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
-                        <div className="text-slate-500 font-semibold">Karyawan Tersinkron (GAS)</div>
+                        <div className="text-slate-500 font-semibold">Karyawan &amp; Skor Disiplin</div>
                         <div className="text-base font-black text-slate-900 mt-0.5">
-                          {totalKaryawanGas} Orang
+                          {totalKaryawanGas} Org • {avgDisiplin}%
                         </div>
-                        <div className="text-[10px] text-slate-500 mt-0.5">Periode {hrPeriode}</div>
-                      </div>
-                      <div className="bg-white p-3 rounded-lg border border-teal-200 shadow-sm">
-                        <div className="text-teal-700 font-semibold">Rata-Rata Skor Disiplin</div>
-                        <div className="text-base font-black text-teal-900 mt-0.5">{avgDisiplin}%</div>
-                        <div className="text-[10px] text-teal-700 mt-0.5">
+                        <div className="text-[10px] text-slate-500 mt-0.5">
                           Telat: {totalTerlambat}x • Alpha: {totalAlpha} hr
+                        </div>
+                      </div>
+                      <div className="bg-white p-3 rounded-lg border border-rose-200 shadow-sm">
+                        <div className="text-rose-700 font-semibold">Kasbon &amp; Cicilan ({hrPeriode})</div>
+                        <div className="text-base font-black text-rose-900 mt-0.5">
+                          {fmtRp(totalKasbonBulanIni)}
+                        </div>
+                        <div className="text-[10px] text-emerald-700 font-bold mt-0.5">
+                          Cicilan Terbayar: {fmtRp(totalCicilanBulanIni)}
                         </div>
                       </div>
                       <div className="bg-white p-3 rounded-lg border border-blue-200 shadow-sm">
@@ -4936,10 +4960,11 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                                 <th className="p-2 text-left">Cabang</th>
                                 <th className="p-2 text-center">Jml Karyawan</th>
                                 <th className="p-2 text-center">Total Hadir</th>
+                                <th className="p-2 text-center">Kerja Pagi</th>
+                                <th className="p-2 text-center">Uang Makan</th>
                                 <th className="p-2 text-center">Terlambat</th>
-                                <th className="p-2 text-center">Izin / Sakit</th>
                                 <th className="p-2 text-center">Alpha</th>
-                                <th className="p-2 text-center">Total Lembur</th>
+                                <th className="p-2 text-center">Overtime</th>
                                 <th className="p-2 text-center">Rata-Rata Disiplin</th>
                               </tr>
                             </thead>
@@ -4953,14 +4978,15 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                                     <td className="p-1.5 text-center font-bold text-emerald-700">
                                       {c.hadir} Hr
                                     </td>
+                                    <td className="p-1.5 text-center">{c.kerjaPagi}x</td>
+                                    <td className="p-1.5 text-center">{c.uangMakan}x</td>
                                     <td className="p-1.5 text-center text-amber-700 font-semibold">
                                       {c.terlambat}x
                                     </td>
-                                    <td className="p-1.5 text-center">{c.izinSakit} Hr</td>
                                     <td className="p-1.5 text-center text-rose-700 font-bold">
                                       {c.alpha} Hr
                                     </td>
-                                    <td className="p-1.5 text-center">{c.lembur} Jam</td>
+                                    <td className="p-1.5 text-center">{c.lembur}x</td>
                                     <td className="p-1.5 text-center">
                                       <span
                                         className={`px-2 py-0.5 rounded font-extrabold ${
@@ -4993,14 +5019,14 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                           <thead className="bg-blue-950 text-white sticky top-0">
                             <tr>
                               <th className="p-2 text-left">Cabang</th>
+                              <th className="p-2 text-left">ID / NIK</th>
                               <th className="p-2 text-left">Nama Karyawan</th>
-                              <th className="p-2 text-left">Jabatan</th>
-                              <th className="p-2 text-center">Hari Kerja</th>
                               <th className="p-2 text-center">Hadir</th>
+                              <th className="p-2 text-center">Kerja Pagi</th>
+                              <th className="p-2 text-center">Uang Makan</th>
                               <th className="p-2 text-center">Telat</th>
-                              <th className="p-2 text-center">Izin/Sakit</th>
                               <th className="p-2 text-center">Alpha</th>
-                              <th className="p-2 text-center">Lembur</th>
+                              <th className="p-2 text-center">Overtime</th>
                               <th className="p-2 text-center">Skor Disiplin</th>
                             </tr>
                           </thead>
@@ -5017,18 +5043,18 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                                 return (
                                   <tr key={a.id} className="hover:bg-slate-50">
                                     <td className="p-1.5 font-semibold">{a.cabang}</td>
+                                    <td className="p-1.5 text-slate-500">{a.nik || '-'}</td>
                                     <td className="p-1.5 font-bold text-slate-900">{a.nama}</td>
-                                    <td className="p-1.5 text-slate-600">{a.jabatan || '-'}</td>
-                                    <td className="p-1.5 text-center">{a.hari_kerja}</td>
                                     <td className="p-1.5 text-center font-bold text-emerald-700">
-                                      {a.hadir}
+                                      {a.hadir} Hr
                                     </td>
+                                    <td className="p-1.5 text-center">{a.kerja_pagi || 0}x</td>
+                                    <td className="p-1.5 text-center">{a.uang_makan || 0}x</td>
                                     <td className="p-1.5 text-center text-amber-700">{a.terlambat}</td>
-                                    <td className="p-1.5 text-center">{a.izin_sakit}</td>
                                     <td className="p-1.5 text-center font-bold text-rose-700">
                                       {a.alpha}
                                     </td>
-                                    <td className="p-1.5 text-center">{a.jam_lembur} Jam</td>
+                                    <td className="p-1.5 text-center">{a.jam_lembur}x</td>
                                     <td className="p-1.5 text-center">
                                       <span
                                         className={`px-2 py-0.5 rounded font-extrabold ${
@@ -5122,12 +5148,11 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                                             <thead className="bg-slate-200 text-slate-800">
                                               <tr>
                                                 <th className="p-1.5 text-left">Nama</th>
-                                                <th className="p-1.5 text-left">Jabatan</th>
+                                                <th className="p-1.5 text-left">Keterangan Hadir</th>
                                                 <th className="p-1.5 text-right">Gaji Pokok</th>
-                                                <th className="p-1.5 text-right">Tunjangan</th>
-                                                <th className="p-1.5 text-right">Lembur</th>
+                                                <th className="p-1.5 text-right">Insentif Lain</th>
                                                 <th className="p-1.5 text-right">Pot. Kasbon</th>
-                                                <th className="p-1.5 text-right">Gaji Bersih</th>
+                                                <th className="p-1.5 text-right">Total Diterima</th>
                                               </tr>
                                             </thead>
                                             <tbody className="divide-y divide-slate-100">
@@ -5140,9 +5165,6 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                                                   </td>
                                                   <td className="p-1.5 text-right">
                                                     {fmtRp(d.tunjangan || 0)}
-                                                  </td>
-                                                  <td className="p-1.5 text-right">
-                                                    {fmtRp(d.lembur || 0)}
                                                   </td>
                                                   <td className="p-1.5 text-right text-rose-700">
                                                     -{fmtRp(d.kasbon || 0)}
@@ -5163,6 +5185,107 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                             )}
                           </tbody>
                         </table>
+                      </div>
+                    </div>
+
+                    {/* Rekap Kasbon & Rekap Cicilan dari GAS */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      {/* Tabel Rekap Kasbon */}
+                      <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5">
+                        <div className="flex items-center justify-between mb-2">
+                          <h3 className="font-bold text-xs text-slate-800">
+                            💸 Rekap Kasbon Karyawan (Otomatis Masuk Kas) — {hrPeriode}
+                          </h3>
+                          <span className="text-[11px] font-black text-rose-700">
+                            Total: {fmtRp(totalKasbonBulanIni)}
+                          </span>
+                        </div>
+                        <div className="overflow-auto max-h-72 border border-slate-200 rounded">
+                          <table className="w-full text-[11px] border-collapse whitespace-nowrap">
+                            <thead className="bg-rose-900 text-white sticky top-0">
+                              <tr>
+                                <th className="p-2 text-left">Tanggal</th>
+                                <th className="p-2 text-left">Cabang</th>
+                                <th className="p-2 text-left">Karyawan</th>
+                                <th className="p-2 text-right">Nominal</th>
+                                <th className="p-2 text-left">Keterangan</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200">
+                              {kasbonList.length === 0 ? (
+                                <tr>
+                                  <td colSpan={5} className="p-4 text-center text-slate-500">
+                                    Belum ada data kasbon bulan {hrPeriode}.
+                                  </td>
+                                </tr>
+                              ) : (
+                                kasbonList.map((k) => (
+                                  <tr key={k.id} className="hover:bg-rose-50/40">
+                                    <td className="p-1.5">{k.tanggal}</td>
+                                    <td className="p-1.5 font-semibold">{k.cabang}</td>
+                                    <td className="p-1.5 font-bold text-slate-900">
+                                      {k.nama_karyawan}
+                                    </td>
+                                    <td className="p-1.5 text-right font-extrabold text-rose-700">
+                                      {fmtRp(k.nominal_kasbon)}
+                                    </td>
+                                    <td className="p-1.5 text-slate-600">{k.keterangan || '-'}</td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
+                      {/* Tabel Rekap Cicilan Kasbon */}
+                      <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5">
+                        <div className="flex items-center justify-between mb-2">
+                          <h3 className="font-bold text-xs text-slate-800">
+                            🧾 Rekap Cicilan Potong Kasbon — {hrPeriode}
+                          </h3>
+                          <span className="text-[11px] font-black text-emerald-700">
+                            Terbayar: {fmtRp(totalCicilanBulanIni)}
+                          </span>
+                        </div>
+                        <div className="overflow-auto max-h-72 border border-slate-200 rounded">
+                          <table className="w-full text-[11px] border-collapse whitespace-nowrap">
+                            <thead className="bg-emerald-900 text-white sticky top-0">
+                              <tr>
+                                <th className="p-2 text-left">Tgl Bayar</th>
+                                <th className="p-2 text-left">Cabang</th>
+                                <th className="p-2 text-left">Karyawan</th>
+                                <th className="p-2 text-right">Cicilan</th>
+                                <th className="p-2 text-right">Sisa Kasbon</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200">
+                              {cicilanList.length === 0 ? (
+                                <tr>
+                                  <td colSpan={5} className="p-4 text-center text-slate-500">
+                                    Belum ada data cicilan kasbon bulan {hrPeriode}.
+                                  </td>
+                                </tr>
+                              ) : (
+                                cicilanList.map((c) => (
+                                  <tr key={c.id} className="hover:bg-emerald-50/40">
+                                    <td className="p-1.5">{c.tanggal_bayar}</td>
+                                    <td className="p-1.5 font-semibold">{c.cabang}</td>
+                                    <td className="p-1.5 font-bold text-slate-900">
+                                      {c.nama_karyawan}
+                                    </td>
+                                    <td className="p-1.5 text-right font-extrabold text-emerald-700">
+                                      {fmtRp(c.nominal_cicilan)}
+                                    </td>
+                                    <td className="p-1.5 text-right font-bold text-amber-800">
+                                      {fmtRp(c.sisa_kasbon_setelahnya)}
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     </div>
                   </div>
