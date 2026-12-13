@@ -105,11 +105,31 @@ async function ensureGasSyncTables() {
         insentif_khusus REAL DEFAULT 0,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP
       )`,
+      // 6. Histori Log Harian Absensi dari tb_absensi GAS
+      `CREATE TABLE IF NOT EXISTS gas_absensi_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_absen TEXT NOT NULL UNIQUE,
+        id_karyawan TEXT DEFAULT '',
+        nama TEXT NOT NULL,
+        cabang TEXT NOT NULL,
+        tanggal TEXT NOT NULL,
+        jam_masuk TEXT DEFAULT '',
+        jam_keluar TEXT DEFAULT '',
+        koordinat TEXT DEFAULT '',
+        status_radius TEXT DEFAULT '',
+        dapat_kerja_pagi TEXT DEFAULT '',
+        dapat_uang_makan TEXT DEFAULT '',
+        dapat_overtime TEXT DEFAULT '',
+        catatan_koreksi TEXT DEFAULT '',
+        link_bukti_manual TEXT DEFAULT '',
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`,
       `CREATE INDEX IF NOT EXISTS idx_gas_abs_cab_per ON gas_absensi_recap(cabang, periode)`,
       `CREATE INDEX IF NOT EXISTS idx_gas_pay_cab_tgl ON gas_payroll_recap(lokasi_bayar, tgl_bayar)`,
       `CREATE INDEX IF NOT EXISTS idx_gas_kasbon_cab_tgl ON gas_kasbon_recap(cabang, tanggal)`,
       `CREATE INDEX IF NOT EXISTS idx_gas_cicilan_cab_tgl ON gas_cicilan_recap(cabang, tanggal_bayar)`,
       `CREATE INDEX IF NOT EXISTS idx_gas_kary_cab ON gas_karyawan_recap(cabang, status)`,
+      `CREATE INDEX IF NOT EXISTS idx_gas_abs_log_cab_tgl ON gas_absensi_log(cabang, tanggal)`,
     ],
     'write'
   );
@@ -149,6 +169,7 @@ async function ensureGasSyncTables() {
       `DELETE FROM gas_cicilan_recap WHERE cabang = '007AAA'`,
       `DELETE FROM gas_karyawan_recap WHERE cabang = '007AAA'`,
       `DELETE FROM kas_gudang WHERE cabang = '007AAA' AND external_ref LIKE 'GAS-%'`,
+      `DELETE FROM gas_absensi_log WHERE cabang LIKE '007%'`,
     ],
     'write'
   );
@@ -186,8 +207,9 @@ export async function GET(req: Request) {
   const periode = String(
     searchParams.get('periode') || new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 7)
   ).trim();
+  const tanggal = String(searchParams.get('tanggal') || '').trim();
 
-  const [absRes, payRes, kasbonRes, cicilanRes, karyRes] = await Promise.all([
+  const [absRes, payRes, kasbonRes, cicilanRes, karyRes, absLogRes] = await Promise.all([
     cab === 'ALL'
       ? db.execute({
           sql: `SELECT * FROM gas_absensi_recap WHERE periode = ? ORDER BY cabang ASC, skor_disiplin DESC, nama ASC`,
@@ -230,6 +252,25 @@ export async function GET(req: Request) {
           sql: `SELECT * FROM gas_karyawan_recap WHERE cabang = ? ORDER BY nama_lengkap ASC`,
           args: [cab],
         }),
+    tanggal
+      ? cab === 'ALL'
+        ? db.execute({
+            sql: `SELECT * FROM gas_absensi_log WHERE tanggal = ? ORDER BY cabang ASC, jam_masuk ASC, nama ASC`,
+            args: [tanggal],
+          })
+        : db.execute({
+            sql: `SELECT * FROM gas_absensi_log WHERE cabang = ? AND tanggal = ? ORDER BY jam_masuk ASC, nama ASC`,
+            args: [cab, tanggal],
+          })
+      : cab === 'ALL'
+      ? db.execute({
+          sql: `SELECT * FROM gas_absensi_log WHERE substr(tanggal, 1, 7) = ? ORDER BY tanggal DESC, cabang ASC, jam_masuk ASC LIMIT 500`,
+          args: [periode],
+        })
+      : db.execute({
+          sql: `SELECT * FROM gas_absensi_log WHERE cabang = ? AND substr(tanggal, 1, 7) = ? ORDER BY tanggal DESC, jam_masuk ASC LIMIT 500`,
+          args: [cab, periode],
+        }),
   ]);
 
   return NextResponse.json({
@@ -249,6 +290,7 @@ export async function GET(req: Request) {
     kasbonRecap: kasbonRes.rows,
     cicilanRecap: cicilanRes.rows,
     karyawanRecap: karyRes.rows,
+    absensiLog: absLogRes.rows,
   });
 }
 
@@ -562,6 +604,78 @@ export async function POST(req: Request) {
       return NextResponse.json({
         ok: true,
         message: `Rekap absensi ${validItems.length} karyawan periode ${periode} berhasil disinkronkan.`,
+      });
+    }
+
+    // 5. EVENT: HISTORI_ABSENSI (Log harian langsung dari tb_absensi)
+    if (event === 'HISTORI_ABSENSI') {
+      const items = Array.isArray(body.items) ? body.items : [];
+      const stmts: any[] = [];
+
+      for (const it of items) {
+        if (isDummyCabang(it.cabang)) continue;
+        const idAbsen = String(it.id_absen || '').trim();
+        const idKaryawan = String(it.id_karyawan || '').trim().toUpperCase();
+        const nama = String(it.nama || '').trim().toUpperCase();
+        const cabang = normalizeGasCabang(it.cabang);
+        const tanggal = normalizeDateISO(it.tanggal);
+        const jamMasuk = String(it.jam_masuk || '').trim();
+        const jamKeluar = String(it.jam_keluar || '').trim();
+        const koordinat = String(it.koordinat || '').trim();
+        const statusRadius = String(it.status_radius || '').trim();
+        const kerjaPagi = String(it.dapat_kerja_pagi ?? '').trim();
+        const uangMakan = String(it.dapat_uang_makan ?? '').trim();
+        const overtime = String(it.dapat_overtime ?? '').trim();
+        const catatan = String(it.catatan_koreksi || '').trim();
+        const linkBukti = String(it.link_bukti_manual || '').trim();
+
+        if (!idAbsen || !tanggal || !nama) continue;
+
+        stmts.push({
+          sql: `INSERT INTO gas_absensi_log
+                (id_absen, id_karyawan, nama, cabang, tanggal, jam_masuk, jam_keluar,
+                 koordinat, status_radius, dapat_kerja_pagi, dapat_uang_makan, dapat_overtime,
+                 catatan_koreksi, link_bukti_manual, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id_absen) DO UPDATE SET
+                  id_karyawan = excluded.id_karyawan,
+                  nama = excluded.nama,
+                  cabang = excluded.cabang,
+                  tanggal = excluded.tanggal,
+                  jam_masuk = excluded.jam_masuk,
+                  jam_keluar = excluded.jam_keluar,
+                  koordinat = excluded.koordinat,
+                  status_radius = excluded.status_radius,
+                  dapat_kerja_pagi = excluded.dapat_kerja_pagi,
+                  dapat_uang_makan = excluded.dapat_uang_makan,
+                  dapat_overtime = excluded.dapat_overtime,
+                  catatan_koreksi = excluded.catatan_koreksi,
+                  link_bukti_manual = excluded.link_bukti_manual,
+                  updated_at = excluded.updated_at`,
+          args: [
+            idAbsen,
+            idKaryawan,
+            nama,
+            cabang,
+            tanggal,
+            jamMasuk,
+            jamKeluar,
+            koordinat,
+            statusRadius,
+            kerjaPagi,
+            uangMakan,
+            overtime,
+            catatan,
+            linkBukti,
+            nowWib,
+          ],
+        });
+      }
+
+      if (stmts.length > 0) await db.batch(stmts, 'write');
+      return NextResponse.json({
+        ok: true,
+        message: `${stmts.length} baris histori absensi (tb_absensi) berhasil disinkronkan.`,
       });
     }
 
