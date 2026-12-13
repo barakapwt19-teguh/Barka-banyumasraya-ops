@@ -569,16 +569,18 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   }, [activeCabang, hrPeriode, hrTanggal]);
 
   const [gasHrData, setGasHrData] = useState<{
-    absensiRecap: any[];
-    payrollRecap: any[];
-    kasbonRecap: any[];
-    cicilanRecap: any[];
-  }>({
-    absensiRecap: [],
-    payrollRecap: [],
-    kasbonRecap: [],
-    cicilanRecap: [],
-  });
+  absensiRecap: any[];
+  payrollRecap: any[];
+  kasbonRecap: any[];
+  cicilanRecap: any[];
+  karyawanRecap: any[];
+}>({
+  absensiRecap: [],
+  payrollRecap: [],
+  kasbonRecap: [],
+  cicilanRecap: [],
+  karyawanRecap: [],
+});
   const [expandedPayrollId, setExpandedPayrollId] = useState<number | null>(null);
 
   const loadGasHr = useCallback(async () => {
@@ -593,6 +595,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
           payrollRecap: data.payrollRecap || [],
           kasbonRecap: data.kasbonRecap || [],
           cicilanRecap: data.cicilanRecap || [],
+          karyawanRecap: data.karyawanRecap || [],
         });
       }
     } catch (err) {
@@ -5449,98 +5452,176 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
 
               {/* SUB-TAB 3: MASTER KARYAWAN */}
               {hrSubTab === 'karyawan' && (
-                <div className="space-y-3">
-                  <form
-                    onSubmit={tambahKaryawan}
-                    className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5 grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end"
-                  >
-                    <div>
-                      <label className="block font-bold mb-1">NIK / Kode</label>
-                      <input
-                        type="text"
-                        value={karyNik}
-                        onChange={(e) => setKaryNik(e.target.value)}
-                        placeholder="EMP-01"
-                        className="w-full px-2 py-1.5 border rounded uppercase"
-                      />
+                <div className="space-y-4">
+                  {/* 1. MASTER KARYAWAN TERSINKRON DARI GAS (tb_karyawan) */}
+                  <div className="bg-white rounded-lg border border-teal-200 shadow-sm p-3.5 overflow-auto">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                      <div>
+                        <h3 className="font-bold text-xs text-teal-950">
+                          🔗 Master Karyawan Tersinkron dari GAS (`tb_karyawan`) — {activeCabang}
+                        </h3>
+                        <p className="text-[10px] text-slate-500">
+                          Data otomatis diambil dari sheet `tb_karyawan` (cabang dummy 007AAA otomatis diabaikan).
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded bg-teal-50 border border-teal-200 text-[11px] font-extrabold text-teal-900">
+                        Total: {(gasHrData.karyawanRecap || []).length} Karyawan
+                      </span>
                     </div>
-                    <div>
-                      <label className="block font-bold mb-1">Nama Lengkap *</label>
-                      <input
-                        type="text"
-                        value={karyNama}
-                        onChange={(e) => setKaryNama(e.target.value)}
-                        placeholder="Nama Karyawan"
-                        className="w-full px-2 py-1.5 border rounded uppercase"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold mb-1">Jabatan</label>
-                      <select
-                        value={karyJabatan}
-                        onChange={(e) => setKaryJabatan(e.target.value)}
-                        className="w-full px-2 py-1.5 border rounded"
-                      >
-                        <option value="SOPIR">SOPIR</option>
-                        <option value="KENEK">KENEK</option>
-                        <option value="ADMIN">ADMIN CABANG</option>
-                        <option value="GUDANG">CHECKER / GUDANG</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-bold mb-1">Gaji Pokok / Bln</label>
-                      <input
-                        type="number"
-                        value={karyGapok}
-                        onChange={(e) => setKaryGapok(e.target.value)}
-                        placeholder="2000000"
-                        className="w-full px-2 py-1.5 border rounded"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold mb-1">Uang Makan / Hari</label>
-                      <input
-                        type="number"
-                        value={karyTunj}
-                        onChange={(e) => setKaryTunj(e.target.value)}
-                        placeholder="25000"
-                        className="w-full px-2 py-1.5 border rounded"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded"
-                    >
-                      ➕ Tambah Karyawan
-                    </button>
-                  </form>
 
-                  <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5 overflow-auto">
-                    <table className="w-full border-collapse whitespace-nowrap">
-                      <thead className="bg-blue-950 text-white">
+                    <table className="w-full text-[11px] border-collapse whitespace-nowrap">
+                      <thead className="bg-teal-900 text-white">
                         <tr>
                           <th className="p-2 text-left">Cabang</th>
-                          <th className="p-2 text-left">NIK</th>
-                          <th className="p-2 text-left">Nama</th>
+                          <th className="p-2 text-left">ID Karyawan</th>
+                          <th className="p-2 text-left">Nama Lengkap</th>
                           <th className="p-2 text-left">Jabatan</th>
-                          <th className="p-2 text-right">Gaji Pokok</th>
-                          <th className="p-2 text-right">Tunjangan Harian</th>
+                          <th className="p-2 text-right">Gaji Harian</th>
+                          <th className="p-2 text-right">Insentif Khusus</th>
+                          <th className="p-2 text-center">Libur Rutin</th>
+                          <th className="p-2 text-center">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
-                        {employees.map((e) => (
-                          <tr key={e.id}>
-                            <td className="p-1.5 font-semibold">{e.cabang}</td>
-                            <td className="p-1.5">{e.nik || '-'}</td>
-                            <td className="p-1.5 font-bold">{e.nama}</td>
-                            <td className="p-1.5">{e.jabatan}</td>
-                            <td className="p-1.5 text-right">{fmtRp(e.gajiPokok)}</td>
-                            <td className="p-1.5 text-right">{fmtRp(e.tunjanganHarian)}</td>
+                        {(gasHrData.karyawanRecap || []).length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="p-4 text-center text-slate-500">
+                              Belum ada data master karyawan tersinkron dari GAS. Jalankan `syncSemuaDataKeNextJs()` di GAS.
+                            </td>
                           </tr>
-                        ))}
+                        ) : (
+                          (gasHrData.karyawanRecap || []).map((k: any) => (
+                            <tr key={k.id} className="hover:bg-teal-50/40">
+                              <td className="p-1.5 font-semibold">{k.cabang}</td>
+                              <td className="p-1.5 font-mono text-slate-600">{k.id_karyawan}</td>
+                              <td className="p-1.5 font-bold text-slate-900">{k.nama_lengkap}</td>
+                              <td className="p-1.5">{k.jabatan || '-'}</td>
+                              <td className="p-1.5 text-right font-semibold">{fmtRp(k.gaji_harian)}</td>
+                              <td className="p-1.5 text-right">{fmtRp(k.insentif_khusus)}</td>
+                              <td className="p-1.5 text-center">{k.hari_libur_rutin || '-'}</td>
+                              <td className="p-1.5 text-center">
+                                <span
+                                  className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                                    k.status === 'AKTIF'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-slate-200 text-slate-700'
+                                  }`}
+                                >
+                                  {k.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
+                  </div>
+
+                  {/* 2. INPUT & DAFTAR KARYAWAN MANUAL (LOKAL WEB) */}
+                  <div className="space-y-3">
+                    <form
+                      onSubmit={tambahKaryawan}
+                      className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5 grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end"
+                    >
+                      <div>
+                        <label className="block font-bold mb-1">NIK / Kode</label>
+                        <input
+                          type="text"
+                          value={karyNik}
+                          onChange={(e) => setKaryNik(e.target.value)}
+                          placeholder="EMP-01"
+                          className="w-full px-2 py-1.5 border rounded uppercase"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">Nama Lengkap *</label>
+                        <input
+                          type="text"
+                          value={karyNama}
+                          onChange={(e) => setKaryNama(e.target.value)}
+                          placeholder="Nama Karyawan"
+                          className="w-full px-2 py-1.5 border rounded uppercase"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">Jabatan</label>
+                        <select
+                          value={karyJabatan}
+                          onChange={(e) => setKaryJabatan(e.target.value)}
+                          className="w-full px-2 py-1.5 border rounded"
+                        >
+                          <option value="SOPIR">SOPIR</option>
+                          <option value="KENEK">KENEK</option>
+                          <option value="ADMIN">ADMIN CABANG</option>
+                          <option value="GUDANG">CHECKER / GUDANG</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">Gaji Pokok / Bln</label>
+                        <input
+                          type="number"
+                          value={karyGapok}
+                          onChange={(e) => setKaryGapok(e.target.value)}
+                          placeholder="2000000"
+                          className="w-full px-2 py-1.5 border rounded"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">Uang Makan / Hari</label>
+                        <input
+                          type="number"
+                          value={karyTunj}
+                          onChange={(e) => setKaryTunj(e.target.value)}
+                          placeholder="25000"
+                          className="w-full px-2 py-1.5 border rounded"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded"
+                      >
+                        ➕ Tambah Karyawan
+                      </button>
+                    </form>
+
+                    <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5 overflow-auto">
+                      <h3 className="font-bold text-xs text-slate-700 mb-2">
+                        📋 Daftar Karyawan Manual / Lokal Web ({employees.length})
+                      </h3>
+                      <table className="w-full border-collapse whitespace-nowrap">
+                        <thead className="bg-blue-950 text-white">
+                          <tr>
+                            <th className="p-2 text-left">Cabang</th>
+                            <th className="p-2 text-left">NIK</th>
+                            <th className="p-2 text-left">Nama</th>
+                            <th className="p-2 text-left">Jabatan</th>
+                            <th className="p-2 text-right">Gaji Pokok</th>
+                            <th className="p-2 text-right">Tunjangan Harian</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {employees.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="p-4 text-center text-slate-500">
+                                Belum ada karyawan input manual.
+                              </td>
+                            </tr>
+                          ) : (
+                            employees.map((e) => (
+                              <tr key={e.id}>
+                                <td className="p-1.5 font-semibold">{e.cabang}</td>
+                                <td className="p-1.5">{e.nik || '-'}</td>
+                                <td className="p-1.5 font-bold">{e.nama}</td>
+                                <td className="p-1.5">{e.jabatan}</td>
+                                <td className="p-1.5 text-right">{fmtRp(e.gajiPokok)}</td>
+                                <td className="p-1.5 text-right">{fmtRp(e.tunjanganHarian)}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
               )}

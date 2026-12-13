@@ -3,6 +3,30 @@ import { db } from '@/lib/db';
 import { getSession, resolveAllowedCabang } from '@/lib/auth';
 import { normalizeDateISO, parseNum } from '@/lib/business-rules';
 
+function isDummyCabang(raw: unknown): boolean {
+  const s = String(raw || '').trim().toUpperCase();
+  return s === '007AAA' || s === 'AAA' || s === 'DUMMY' || s === 'TEST';
+}
+
+function normalizeGasCabang(raw: unknown): string {
+  const s = String(raw || '').trim().toUpperCase();
+  const map: Record<string, string> = {
+    '007PWT': 'PURWOKERTO',
+    PWT: 'PURWOKERTO',
+    '007BMS': 'BANYUMAS SELATAN',
+    BMS: 'BANYUMAS SELATAN',
+    '007CLP': 'CILACAP',
+    CLP: 'CILACAP',
+    '007PBG': 'PURBALINGGA',
+    PBG: 'PURBALINGGA',
+    '007BNR': 'BANJARNEGARA',
+    BNR: 'BANJARNEGARA',
+    '007KBM': 'KEBUMEN',
+    KBM: 'KEBUMEN',
+  };
+  return map[s] || s || 'PURWOKERTO';
+}
+
 async function ensureGasSyncTables() {
   await db.batch(
     [
@@ -67,15 +91,29 @@ async function ensureGasSyncTables() {
         sisa_kasbon_setelahnya REAL DEFAULT 0,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP
       )`,
+      // 5. Master Karyawan dari tb_karyawan GAS
+      `CREATE TABLE IF NOT EXISTS gas_karyawan_recap (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_karyawan TEXT NOT NULL UNIQUE,
+        nama_lengkap TEXT NOT NULL,
+        jabatan TEXT DEFAULT '',
+        cabang TEXT NOT NULL,
+        email TEXT DEFAULT '',
+        gaji_harian REAL DEFAULT 0,
+        hari_libur_rutin TEXT DEFAULT '',
+        status TEXT DEFAULT 'AKTIF',
+        insentif_khusus REAL DEFAULT 0,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`,
       `CREATE INDEX IF NOT EXISTS idx_gas_abs_cab_per ON gas_absensi_recap(cabang, periode)`,
       `CREATE INDEX IF NOT EXISTS idx_gas_pay_cab_tgl ON gas_payroll_recap(lokasi_bayar, tgl_bayar)`,
       `CREATE INDEX IF NOT EXISTS idx_gas_kasbon_cab_tgl ON gas_kasbon_recap(cabang, tanggal)`,
       `CREATE INDEX IF NOT EXISTS idx_gas_cicilan_cab_tgl ON gas_cicilan_recap(cabang, tanggal_bayar)`,
+      `CREATE INDEX IF NOT EXISTS idx_gas_kary_cab ON gas_karyawan_recap(cabang, status)`,
     ],
     'write'
   );
 
-  // Migrasi kolom tambahan jika tabel gas_absensi_recap sudah terlanjur dibuat sebelumnya
   const absInfo = await db.execute(`PRAGMA table_info(gas_absensi_recap)`);
   const absCols = new Set(absInfo.rows.map((r) => String(r.name || '').toLowerCase()));
   if (!absCols.has('kerja_pagi')) {
@@ -89,7 +127,6 @@ async function ensureGasSyncTables() {
     } catch {}
   }
 
-  // Pastikan external_ref di kas_gudang memiliki UNIQUE INDEX penuh
   const kasInfo = await db.execute(`PRAGMA table_info(kas_gudang)`);
   const kasCols = new Set(kasInfo.rows.map((r) => String(r.name || '').toLowerCase()));
   if (!kasCols.has('external_ref')) {
@@ -102,6 +139,39 @@ async function ensureGasSyncTables() {
     await db.execute(`DROP INDEX IF EXISTS idx_kas_external_ref`);
     await db.execute(`CREATE UNIQUE INDEX IF NOT EXISTS idx_kas_external_ref ON kas_gudang(external_ref)`);
   } catch {}
+
+  // Hapus data dummy 007AAA & konversi kode cabang lama 007XXX
+  await db.batch(
+    [
+      `DELETE FROM gas_absensi_recap WHERE cabang LIKE '007%'`,
+      `DELETE FROM gas_payroll_recap WHERE cabang LIKE '007%' OR lokasi_bayar LIKE '007%'`,
+      `DELETE FROM gas_kasbon_recap WHERE cabang = '007AAA'`,
+      `DELETE FROM gas_cicilan_recap WHERE cabang = '007AAA'`,
+      `DELETE FROM gas_karyawan_recap WHERE cabang = '007AAA'`,
+      `DELETE FROM kas_gudang WHERE cabang = '007AAA' AND external_ref LIKE 'GAS-%'`,
+    ],
+    'write'
+  );
+
+  const codeFixes: [string, string][] = [
+    ['007PWT', 'PURWOKERTO'],
+    ['007BMS', 'BANYUMAS SELATAN'],
+    ['007CLP', 'CILACAP'],
+    ['007PBG', 'PURBALINGGA'],
+    ['007BNR', 'BANJARNEGARA'],
+    ['007KBM', 'KEBUMEN'],
+  ];
+  for (const [oldCode, newName] of codeFixes) {
+    await db.batch(
+      [
+        { sql: `UPDATE gas_kasbon_recap SET cabang = ? WHERE cabang = ?`, args: [newName, oldCode] },
+        { sql: `UPDATE gas_cicilan_recap SET cabang = ? WHERE cabang = ?`, args: [newName, oldCode] },
+        { sql: `UPDATE gas_karyawan_recap SET cabang = ? WHERE cabang = ?`, args: [newName, oldCode] },
+        { sql: `UPDATE kas_gudang SET cabang = ? WHERE cabang = ?`, args: [newName, oldCode] },
+      ],
+      'write'
+    );
+  }
 }
 
 // GET: Ambil seluruh rekap GAS untuk Tab HR
@@ -117,7 +187,7 @@ export async function GET(req: Request) {
     searchParams.get('periode') || new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 7)
   ).trim();
 
-  const [absRes, payRes, kasbonRes, cicilanRes] = await Promise.all([
+  const [absRes, payRes, kasbonRes, cicilanRes, karyRes] = await Promise.all([
     cab === 'ALL'
       ? db.execute({
           sql: `SELECT * FROM gas_absensi_recap WHERE periode = ? ORDER BY cabang ASC, skor_disiplin DESC, nama ASC`,
@@ -154,6 +224,12 @@ export async function GET(req: Request) {
           sql: `SELECT * FROM gas_cicilan_recap WHERE cabang = ? AND substr(tanggal_bayar, 1, 7) = ? ORDER BY tanggal_bayar DESC, id DESC`,
           args: [cab, periode],
         }),
+    cab === 'ALL'
+      ? db.execute(`SELECT * FROM gas_karyawan_recap ORDER BY cabang ASC, nama_lengkap ASC`)
+      : db.execute({
+          sql: `SELECT * FROM gas_karyawan_recap WHERE cabang = ? ORDER BY nama_lengkap ASC`,
+          args: [cab],
+        }),
   ]);
 
   return NextResponse.json({
@@ -172,6 +248,7 @@ export async function GET(req: Request) {
     })),
     kasbonRecap: kasbonRes.rows,
     cicilanRecap: cicilanRes.rows,
+    karyawanRecap: karyRes.rows,
   });
 }
 
@@ -191,20 +268,62 @@ export async function POST(req: Request) {
     const event = String(body.event || '').trim().toUpperCase();
     const nowWib = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
 
-    // 1. EVENT: REKAP_KASBON (Bulk dari tb_rekap_kasbon -> Simpan ke HR + Otomatis Catat Kas Keluar)
-    if (event === 'REKAP_KASBON') {
+    // 0. EVENT: MASTER_KARYAWAN (dari tb_karyawan)
+    if (event === 'MASTER_KARYAWAN') {
       const items = Array.isArray(body.items) ? body.items : [];
-      if (items.length === 0) {
-        return NextResponse.json({ ok: true, message: 'Tidak ada data kasbon baru untuk disinkronkan.' });
+      const stmts: any[] = [];
+
+      for (const it of items) {
+        if (isDummyCabang(it.id_cabang || it.cabang)) continue;
+        const idKaryawan = String(it.id_karyawan || '').trim().toUpperCase();
+        const nama = String(it.nama_lengkap || it.nama || '').trim().toUpperCase();
+        const jabatan = String(it.jabatan || '').trim().toUpperCase();
+        const cabang = normalizeGasCabang(it.id_cabang || it.cabang);
+        const email = String(it.email || '').trim().toLowerCase();
+        const gajiHarian = parseNum(it.gaji_harian);
+        const hariLibur = String(it.hari_libur_rutin || '').trim().toUpperCase();
+        const status = String(it.status || 'AKTIF').trim().toUpperCase();
+        const insentifKhusus = parseNum(it.insentif_khusus);
+
+        if (!idKaryawan || !nama) continue;
+
+        stmts.push({
+          sql: `INSERT INTO gas_karyawan_recap
+                (id_karyawan, nama_lengkap, jabatan, cabang, email, gaji_harian, hari_libur_rutin, status, insentif_khusus, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id_karyawan) DO UPDATE SET
+                  nama_lengkap = excluded.nama_lengkap,
+                  jabatan = excluded.jabatan,
+                  cabang = excluded.cabang,
+                  email = excluded.email,
+                  gaji_harian = excluded.gaji_harian,
+                  hari_libur_rutin = excluded.hari_libur_rutin,
+                  status = excluded.status,
+                  insentif_khusus = excluded.insentif_khusus,
+                  updated_at = excluded.updated_at`,
+          args: [idKaryawan, nama, jabatan, cabang, email, gajiHarian, hariLibur, status, insentifKhusus, nowWib],
+        });
       }
 
+      if (stmts.length > 0) await db.batch(stmts, 'write');
+      return NextResponse.json({
+        ok: true,
+        message: `${stmts.length} data master karyawan tersinkron dari GAS.`,
+      });
+    }
+
+    // 1. EVENT: REKAP_KASBON
+    if (event === 'REKAP_KASBON') {
+      const items = Array.isArray(body.items) ? body.items : [];
       const stmts: any[] = [];
+
       for (const it of items) {
+        if (isDummyCabang(it.cabang)) continue;
         const syncId = String(it.id_rekap_kasbon || it.syncId || '').trim();
         const idKasbon = String(it.id_kasbon || syncId).trim();
-        const idKaryawan = String(it.id_karyawan || '').trim();
+        const idKaryawan = String(it.id_karyawan || '').trim().toUpperCase();
         const nama = String(it.nama_karyawan || it.nama || '').trim().toUpperCase();
-        const cabang = String(it.cabang || 'PURWOKERTO').trim().toUpperCase();
+        const cabang = normalizeGasCabang(it.cabang);
         const tanggal = normalizeDateISO(it.tanggal);
         const nominal = parseNum(it.nominal_kasbon ?? it.nominal);
         const keterangan = String(it.keterangan || '').trim();
@@ -247,20 +366,18 @@ export async function POST(req: Request) {
       });
     }
 
-    // 2. EVENT: REKAP_CICILAN (Bulk dari tb_rekap_cicilan -> Simpan ke HR, tidak double potong kas)
+    // 2. EVENT: REKAP_CICILAN
     if (event === 'REKAP_CICILAN') {
       const items = Array.isArray(body.items) ? body.items : [];
-      if (items.length === 0) {
-        return NextResponse.json({ ok: true, message: 'Tidak ada data cicilan untuk disinkronkan.' });
-      }
-
       const stmts: any[] = [];
+
       for (const it of items) {
+        if (isDummyCabang(it.cabang)) continue;
         const syncId = String(it.id_rekap_cicilan || it.syncId || '').trim();
         const idKasbon = String(it.id_kasbon || '').trim();
-        const idKaryawan = String(it.id_karyawan || '').trim();
+        const idKaryawan = String(it.id_karyawan || '').trim().toUpperCase();
         const nama = String(it.nama_karyawan || it.nama || '').trim().toUpperCase();
-        const cabang = String(it.cabang || 'PURWOKERTO').trim().toUpperCase();
+        const cabang = normalizeGasCabang(it.cabang);
         const tglBayar = normalizeDateISO(it.tanggal_bayar || it.tanggal);
         const nominalCicilan = parseNum(it.nominal_cicilan);
         const sisaKasbon = parseNum(it.sisa_kasbon_setelahnya);
@@ -291,11 +408,15 @@ export async function POST(req: Request) {
       });
     }
 
-    // 3. EVENT: PAYROLL_MINGGUAN (Terima grup payroll mingguan -> Simpan HR + Catat Pengeluaran Gaji Bersih di Kas Gudang)
+    // 3. EVENT: PAYROLL_MINGGUAN
     if (event === 'PAYROLL_MINGGUAN') {
+      if (isDummyCabang(body.cabang) || isDummyCabang(body.lokasiBayar)) {
+        return NextResponse.json({ ok: true, message: 'Cabang dummy 007AAA dilewati.' });
+      }
+
       const syncId = String(body.syncId || '').trim();
-      const cabang = String(body.cabang || body.lokasiBayar || 'PURWOKERTO').trim().toUpperCase();
-      const lokasiBayar = String(body.lokasiBayar || cabang).trim().toUpperCase();
+      const cabang = normalizeGasCabang(body.cabang || body.lokasiBayar);
+      const lokasiBayar = normalizeGasCabang(body.lokasiBayar || cabang);
       const periodeLabel = String(body.periodeLabel || '').trim();
       const tglBayar = normalizeDateISO(body.tglBayar);
       const items = Array.isArray(body.items) ? body.items : [];
@@ -312,7 +433,7 @@ export async function POST(req: Request) {
         );
       }
 
-      const uraianKas = `[GAS] Payroll ${periodeLabel || tglBayar} (${totalKaryawan} Karyawan)`;
+      const uraianKas = `[GAS] Payroll Mingguan ${periodeLabel || tglBayar} (${totalKaryawan} Karyawan)`;
 
       await db.batch(
         [
@@ -362,21 +483,23 @@ export async function POST(req: Request) {
 
       return NextResponse.json({
         ok: true,
-        message: `Payroll ${periodeLabel} tersinkron ke HR & Kas Gudang (${lokasiBayar}).`,
+        message: `Payroll mingguan ${periodeLabel} tersinkron ke HR & Kas Gudang (${lokasiBayar}).`,
       });
     }
 
-    // 4. EVENT: REKAP_ABSENSI (Hasil agregasi bulanan dari tb_absensi per karyawan & cabang)
+    // 4. EVENT: REKAP_ABSENSI
     if (event === 'REKAP_ABSENSI') {
       const periode = String(body.periode || '').trim();
-      const items = Array.isArray(body.items) ? body.items : [];
+      const validItems = (Array.isArray(body.items) ? body.items : []).filter(
+        (it: any) => !isDummyCabang(it.cabang)
+      );
 
-      if (!periode || items.length === 0) {
-        return NextResponse.json({ ok: true, message: 'Tidak ada data absensi pada periode ini.' });
+      if (!periode || validItems.length === 0) {
+        return NextResponse.json({ ok: true, message: 'Tidak ada data absensi aktif pada periode ini.' });
       }
 
-      const stmts = items.map((it: any) => {
-        const cabItem = String(it.cabang || 'PURWOKERTO').trim().toUpperCase();
+      const stmts = validItems.map((it: any) => {
+        const cabItem = normalizeGasCabang(it.cabang);
         const nik = String(it.id_karyawan || it.nik || '').trim().toUpperCase();
         const nama = String(it.nama || '').trim().toUpperCase();
         const jabatan = String(it.jabatan || '').trim().toUpperCase();
@@ -438,7 +561,7 @@ export async function POST(req: Request) {
       await db.batch(stmts, 'write');
       return NextResponse.json({
         ok: true,
-        message: `Rekap absensi ${items.length} karyawan periode ${periode} berhasil disinkronkan.`,
+        message: `Rekap absensi ${validItems.length} karyawan periode ${periode} berhasil disinkronkan.`,
       });
     }
 
