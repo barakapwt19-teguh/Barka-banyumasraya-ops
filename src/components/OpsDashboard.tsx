@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CABANG_LIST } from '@/lib/db';
 import { UserSession } from '@/lib/auth';
 import { parseNum } from '@/lib/business-rules';
+import KasPenampungTab from './tabs/KasPenampungTab';
 
 type MenuKey =
   | 'dashboard'
@@ -12,11 +13,11 @@ type MenuKey =
   | 'distribusi'
   | 'kirim'
   | 'tagihan'
-  | 'kas'
-  | 'penampung'
+  | 'kas'  
   | 'hr'
   | 'armada'
   | 'laporan'
+  | 'penampung'
   | 'pengaturan';
 
 const fmtRp = (n: number) => 'Rp ' + Math.round(n || 0).toLocaleString('id-ID');
@@ -222,15 +223,121 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   // Edit Payroll per baris
   const [payrollDraft, setPayrollDraft] = useState<Record<number, { bonus: string; kasbon: string }>>({});
 
-  // ================= 7. ARMADA & KIR =================
+  // ================= 7. ARMADA =================
   const [armadaRows, setArmadaRows] = useState<any[]>([]);
   const [loadingArmada, setLoadingArmada] = useState(false);
+  const [showArmadaForm, setShowArmadaForm] = useState(false);
   const [armNopol, setArmNopol] = useState('');
   const [armJenis, setArmJenis] = useState('');
   const [armKir, setArmKir] = useState('');
   const [armPajak, setArmPajak] = useState('');
   const [armStnk, setArmStnk] = useState('');
   const [armKet, setArmKet] = useState('');
+
+  const [armSubTab, setArmSubTab] = useState<'unit' | 'perawatan'>('unit');
+  const [armMntRows, setArmMntRows] = useState<any[]>([]);
+  const [armMntSummary, setArmMntSummary] = useState({
+    totalBiaya: 0,
+    totalKasGudang: 0,
+    totalKasPenampung: 0,
+  });
+  const [armMntPeriode, setArmMntPeriode] = useState(() =>
+    new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 7)
+  );
+  const [loadingArmMnt, setLoadingArmMnt] = useState(false);
+
+  const loadArmada = useCallback(async () => {
+    setLoadingArmada(true);
+    try {
+      const res = await fetch(`/api/armada?cabang=${encodeURIComponent(activeCabang)}`);
+      const data = await res.json();
+      if (data.ok) setArmadaRows(data.rows || []);
+    } finally {
+      setLoadingArmada(false);
+    }
+  }, [activeCabang]);
+
+  const editArmada = (a: any) => {
+    setArmNopol(a.nopol || '');
+    setArmJenis(a.jenisKendaraan || '');
+    setArmKir(a.tglKirISO || '');
+    setArmPajak(a.tglPajakISO || '');
+    setArmStnk(a.tglStnkISO || '');
+    setArmKet(a.keterangan || '');
+    setShowArmadaForm(true);
+  };
+
+  const hapusArmada = async (id: number, nopol: string) => {
+    if (!confirm(`Hapus unit armada ${nopol}?`)) return;
+    const res = await fetch(`/api/armada?id=${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (data.ok) loadArmada();
+  };
+
+  // Form Perawatan
+  const [mntTanggal, setMntTanggal] = useState(() =>
+    new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10)
+  );
+  const [mntNopol, setMntNopol] = useState('');
+  const [mntKategori, setMntKategori] = useState('SERVIS RUTIN');
+  const [mntUraian, setMntUraian] = useState('');
+  const [mntBengkel, setMntBengkel] = useState('');
+  const [mntOdo, setMntOdo] = useState('');
+  const [mntNominal, setMntNominal] = useState('');
+  const [mntSumber, setMntSumber] = useState<'KAS_GUDANG' | 'KAS_PENAMPUNG' | 'TIDAK_TERHUBUNG'>('KAS_GUDANG');
+
+  const loadArmadaMnt = useCallback(async () => {
+    setLoadingArmMnt(true);
+    try {
+      const res = await fetch(
+        `/api/armada?mode=maintenance&cabang=${encodeURIComponent(activeCabang)}&periode=${encodeURIComponent(armMntPeriode)}`
+      );
+      const data = await res.json();
+      if (data.ok) {
+        setArmMntRows(data.rows || []);
+        if (data.summary) setArmMntSummary(data.summary);
+      }
+    } finally {
+      setLoadingArmMnt(false);
+    }
+  }, [activeCabang, armMntPeriode]);
+
+  const simpanPerawatan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/armada?mode=maintenance', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'maintenance',
+        cabang: activeCabang,
+        tanggal: mntTanggal,
+        nopol: mntNopol,
+        kategori: mntKategori,
+        uraian: mntUraian,
+        bengkel: mntBengkel,
+        odometer: mntOdo,
+        nominal: mntNominal,
+        sumberDana: mntSumber,
+      }),
+    });
+    const data = await res.json();
+    alert(data.message || data.error);
+    if (data.ok) {
+      setMntUraian('');
+      setMntBengkel('');
+      setMntOdo('');
+      setMntNominal('');
+      loadArmadaMnt();
+      loadArmada(); // <--- langsung refresh tanggal KIR/Pajak/STNK di tab Unit
+    }
+  };
+
+  const hapusPerawatan = async (id: number) => {
+    if (!confirm('Hapus histori perawatan ini? Mutasi kas terkait (jika ada) juga akan dihapus.')) return;
+    const res = await fetch(`/api/armada?mode=maintenance&id=${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (data.ok) loadArmadaMnt();
+  };
 
   // ================= 8. LAPORAN BULANAN =================
   const [lapBulan, setLapBulan] = useState(() => new Date().toISOString().slice(0, 7));
@@ -295,61 +402,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
     if (data.ok) await loadLaporan();
   }
 
-  // ================= 10. KAS PENAMPUNG (ACCOUNTING HOLDER) =================
-  const [penBulan, setPenBulan] = useState(() => new Date().toISOString().slice(0, 7));
-  const [penData, setPenData] = useState<any>(null);
-  const [loadingPen, setLoadingPen] = useState(false);
-  const [savingPen, setSavingPen] = useState(false);
-  const [penForm, setPenForm] = useState({
-    tanggal: new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10),
-    cabangTerkait: 'ALL',
-    kategori: 'SETOR_PUSAT',
-    uraian: '',
-    nominal: '',
-  });
-
-  const loadPenampung = useCallback(async () => {
-    setLoadingPen(true);
-    try {
-      const res = await fetch(`/api/penampung?bulan=${encodeURIComponent(penBulan)}`);
-      const data = await res.json();
-      if (data.ok) setPenData(data);
-    } finally {
-      setLoadingPen(false);
-    }
-  }, [penBulan]);
-
-  async function simpanPenampung(e: React.FormEvent) {
-    e.preventDefault();
-    setSavingPen(true);
-    try {
-      const res = await fetch('/api/penampung', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(penForm),
-      });
-      const data = await res.json();
-      if (data.ok) {
-        notify(data.message);
-        setPenForm((prev) => ({ ...prev, uraian: '', nominal: '' }));
-        loadPenampung();
-      } else {
-        notify(data.error || 'Gagal menyimpan mutasi penampung', 'err');
-      }
-    } finally {
-      setSavingPen(false);
-    }
-  }
-
-  async function hapusPenampung(id: number) {
-    if (!confirm('Hapus mutasi Kas Penampung ini?')) return;
-    const res = await fetch(`/api/penampung?id=${id}`, { method: 'DELETE' });
-    const data = await res.json();
-    if (data.ok) {
-      notify(data.message);
-      loadPenampung();
-    }
-  }
+  
 
   // ================= 9. PENGATURAN & USER =================
   const [userList, setUserList] = useState<any[]>([]);
@@ -618,18 +671,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
       loadGasHr();
     }
   }, [activeMenu, activeCabang, hrPeriode, hrTanggal, loadHr, loadGasHr]);
-
-  const loadArmada = useCallback(async () => {
-    setLoadingArmada(true);
-    try {
-      const res = await fetch(`/api/armada?cabang=${encodeURIComponent(activeCabang)}`);
-      const data = await res.json();
-      if (data.ok) setArmadaRows(data.rows || []);
-    } finally {
-      setLoadingArmada(false);
-    }
-  }, [activeCabang]);
-
+  
   const loadLaporan = useCallback(async () => {
     setLoadingLap(true);
     try {
@@ -679,8 +721,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
     else if (activeMenu === 'hr') loadHr();
     else if (activeMenu === 'armada') loadArmada();
     else if (activeMenu === 'laporan') loadLaporan();
-    else if (activeMenu === 'pengaturan') loadUsers();
-    else if (activeMenu === 'penampung') loadPenampung();
+    else if (activeMenu === 'pengaturan') loadUsers();    
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMenu, activeCabang]);
 
@@ -1598,11 +1639,11 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
     { key: 'distribusi', icon: '🚚', label: 'Distribusi & AG' },
     { key: 'kirim', icon: '📤', label: 'Barang Kirim' },
     { key: 'tagihan', icon: '🧾', label: 'Tagihan Customer' },
-    { key: 'kas', icon: '💰', label: 'Kas Gudang' },
-    { key: 'penampung', icon: '🏦', label: 'Kas Penampung' },
+    { key: 'kas', icon: '💰', label: 'Kas Gudang' },    
     { key: 'hr', icon: '👥', label: 'Absensi & Payroll' },
-    { key: 'armada', icon: '🚛', label: 'Armada & KIR' },
+    { key: 'armada', icon: '🚛', label: 'Armada' },
     { key: 'laporan', icon: '📊', label: 'Laporan Bulanan' },
+    { key: 'penampung', icon: '🏦', label: 'Kas Penampung' },
     { key: 'pengaturan', icon: '⚙️', label: 'Pengaturan' },
   ];
 
@@ -4210,7 +4251,6 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
               todayIsoStr
             );
 
-            // Ambil entri saldo aktual terakhir yang sudah disimpan di tabel bulan ini
             const savedEntriesBulanIni = dailyWithSaldo.filter(
               (d: any) => d.saldoAktualTersimpan !== null
             );
@@ -4220,15 +4260,12 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                 : null;
 
             const hasAktualInput = saldoAktualCashInput.trim() !== '';
-
-            // Nilai pembanding: jika sedang mengetik pakai input, jika tidak pakai saldo aktual terakhir di tabel
             const nilaiAktualAcuan = hasAktualInput
               ? Number(saldoAktualCashInput) || 0
               : lastSavedEntry
               ? Number(lastSavedEntry.saldoAktualTersimpan)
               : 0;
 
-            // Bandingkan dengan saldo sistem (jika tidak sedang mengetik, bandingkan dengan saldo sistem pada tanggal terakhir disimpan / saldo sistem akhir)
             const pembandingSistem =
               !hasAktualInput && lastSavedEntry
                 ? Number(lastSavedEntry.saldoSistemHarian)
@@ -4240,17 +4277,14 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
 
             return (
               <div className="space-y-3">
-                {/* PANEL TERPADU: HEADER + RINGKASAN ARUS KAS + SALDO FISIK & AKTUAL + TABEL HARIAN */}
-                <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3 space-y-2.5">
-                  {/* BARIS 1: JUDUL HALAMAN & FILTER PERIODE */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                {/* PANEL TERPADU: STICKY HEADER RAMPING + SALDO & TABEL */}
+                <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-clip">
+                  {/* BARIS 1: STICKY HEADER (HANYA 1 BARIS RAMPING) */}
+                  <div className="sticky top-0 z-20 bg-slate-50/95 backdrop-blur border-b border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="font-extrabold text-sm text-blue-950">
                         💰 Kas Gudang &amp; Rekap Setoran Harian — {activeCabang}
                       </h2>
-                      <p className="text-[11px] text-slate-500">
-                        Sinkron otomatis dari Distribusi, Barang Kirim Tunai LUNAS, Pelunasan Tagihan, Pengeluaran &amp; Setoran
-                      </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {CabangSelectorCompact}
@@ -4259,7 +4293,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                         type="month"
                         value={kasBulan}
                         onChange={(e) => setKasBulan(e.target.value)}
-                        className="px-2.5 py-1 border border-slate-300 rounded-lg text-xs font-bold"
+                        className="px-2.5 py-1 border border-slate-300 bg-white rounded-lg text-xs font-bold"
                       />
                       <button
                         type="button"
@@ -4271,355 +4305,283 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                     </div>
                   </div>
 
-                  {/* BARIS 2: 6 RINGKASAN ARUS KAS */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                    <div className="bg-sky-50/70 px-2.5 py-2 rounded-lg border border-sky-200/80">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold text-slate-600">Net Setoran Dist.</span>
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-sky-200/80 text-sky-900">
-                          + MASUK
-                        </span>
-                      </div>
-                      <p className="text-sm font-black text-sky-950 mt-1 tabular-nums">
-                        {fmtRp(kasData.summary.setoranDistribusi)}
-                      </p>
-                    </div>
-
-                    <div className="bg-teal-50/70 px-2.5 py-2 rounded-lg border border-teal-200/80">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold text-slate-600">Lokalan Tunai</span>
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-teal-200/80 text-teal-900">
-                          + MASUK
-                        </span>
-                      </div>
-                      <p className="text-sm font-black text-teal-900 mt-1 tabular-nums">
-                        {fmtRp(kasData.summary.tunaiBarangKirim)}
-                      </p>
-                    </div>
-
-                    <div className="bg-emerald-50/70 px-2.5 py-2 rounded-lg border border-emerald-200/80">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold text-slate-600">Tagihan Cash</span>
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-emerald-200/80 text-emerald-900">
-                          + MASUK
-                        </span>
-                      </div>
-                      <p className="text-sm font-black text-emerald-800 mt-1 tabular-nums">
-                        {fmtRp(kasData.summary.tagihanMasukCash)}
-                      </p>
-                    </div>
-
-                    <div className="bg-amber-50/70 px-2.5 py-2 rounded-lg border border-amber-200/80">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold text-slate-600">Pengeluaran</span>
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-amber-200/80 text-amber-900">
-                          − KELUAR
-                        </span>
-                      </div>
-                      <p className="text-sm font-black text-amber-800 mt-1 tabular-nums">
-                        {fmtRp(kasData.summary.totalBiayaOperasionalGajiKasbon)}
-                      </p>
-                    </div>
-
-                    <div className="bg-rose-50/70 px-2.5 py-2 rounded-lg border border-rose-200/80">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold text-slate-600">Setor Cash</span>
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-rose-200/80 text-rose-900">
-                          − SETOR
-                        </span>
-                      </div>
-                      <p className="text-sm font-black text-rose-800 mt-1 tabular-nums">
-                        {fmtRp(kasData.summary.totalSetorCash)}
-                      </p>
-                    </div>
-
-                    <div className="bg-indigo-50/70 px-2.5 py-2 rounded-lg border border-indigo-200/80">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold text-slate-600">Setor Transfer</span>
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-indigo-200/80 text-indigo-900">
-                          − SETOR
-                        </span>
-                      </div>
-                      <p className="text-sm font-black text-indigo-900 mt-1 tabular-nums">
-                        {fmtRp(kasData.summary.totalSetorTransferAll ?? kasData.recapTotals?.setorTransfer ?? 0)}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* BARIS 3: 3 KARTU SALDO (SALDO CASH SISTEM, INPUT & SIMPAN SALDO AKTUAL CASH, SALDO REKENING) */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
-                    {/* 1. Saldo Cash Sistem */}
-                    <div className="lg:col-span-4 bg-gradient-to-r from-blue-950 via-blue-900 to-sky-900 text-white px-3.5 py-2.5 rounded-lg border border-blue-800 flex items-center justify-between">
-                      <div>
-                        <span className="text-[10px] font-extrabold tracking-wide text-sky-200 uppercase">
-                          💵 Saldo Cash Sistem
-                        </span>
-                        <p className="text-[10px] text-blue-200/85 mt-0.5">
-                          Masuk Cash − (Pengeluaran + Setor Cash)
-                        </p>
-                      </div>
-                      <p className="text-lg font-black tracking-tight text-white tabular-nums">
-                        {fmtRp(saldoSistemCash)}
-                      </p>
-                    </div>
-
-                    {/* 2. Input & Simpan Saldo Aktual Cash + Badge Peringatan Fleksibel */}
-                    <div
-                      className={`lg:col-span-5 px-3 py-2 rounded-lg border flex flex-col justify-between gap-1.5 transition-colors ${
-                        perluPeringatanMerah
-                          ? 'bg-rose-950 text-white border-rose-600'
-                          : 'bg-emerald-950 text-white border-emerald-600'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="text-[10px] font-extrabold tracking-wide text-amber-300 uppercase">
-                          🧮 Input Saldo Aktual Cash (Fisik)
-                        </span>
-
-                        {hasAktualInput ? (
-                          <span
-                            className={`px-2 py-0.5 rounded text-[9px] font-black ${
-                              selisihAktif === 0
-                                ? 'bg-emerald-500 text-emerald-950'
-                                : selisihAktif > 0
-                                ? 'bg-sky-400 text-slate-950'
-                                : 'bg-rose-600 text-white'
-                            }`}
-                          >
-                            {selisihAktif === 0
-                              ? '✓ KLOP DENGAN SISTEM'
-                              : selisihAktif > 0
-                              ? `LEBIH +${fmtRp(selisihAktif)}`
-                              : `⚠️ MINUS ${fmtRp(selisihAktif)}`}
+                  {/* ISI KONTEN (IKUT TERGULUNG SAAT SCROLL) */}
+                  <div className="p-3 space-y-2.5">
+                    {/* 3 KARTU SALDO (SALDO CASH SISTEM, INPUT & SIMPAN SALDO AKTUAL CASH, SALDO REKENING) */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+                      {/* 1. Saldo Cash Sistem */}
+                      <div className="lg:col-span-4 bg-gradient-to-r from-blue-950 via-blue-900 to-sky-900 text-white px-3.5 py-2.5 rounded-lg border border-blue-800 flex items-center justify-between">
+                        <div>
+                          <span className="text-[10px] font-extrabold tracking-wide text-sky-200 uppercase">
+                            💵 Saldo Cash Sistem
                           </span>
-                        ) : !lastSavedEntry ? (
-                          <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black">
-                            ⚠️ BELUM ADA OPNAME (−{fmtRp(saldoSistemCash)})
-                          </span>
-                        ) : !sudahInputHariIni ? (
-                          <span className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-black">
-                            ⏰ HARI INI BELUM DIINPUT (Terakhir {lastSavedEntry.tanggal}: {fmtRp(lastSavedEntry.saldoAktualTersimpan)})
-                          </span>
-                        ) : selisihAktif === 0 ? (
-                          <span className="px-2 py-0.5 rounded bg-emerald-500 text-emerald-950 text-[9px] font-black">
-                            ✓ OPNAME HARI INI KLOP ({fmtRp(nilaiAktualAcuan)})
-                          </span>
-                        ) : selisihAktif > 0 ? (
-                          <span className="px-2 py-0.5 rounded bg-sky-400 text-slate-950 text-[9px] font-black">
-                            LEBIH +{fmtRp(selisihAktif)} ({fmtRp(nilaiAktualAcuan)})
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black">
-                            ⚠️ MINUS {fmtRp(selisihAktif)} (Aktual {fmtRp(nilaiAktualAcuan)})
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <input
-                          type="date"
-                          value={saldoAktualTgl}
-                          onChange={(e) => setSaldoAktualTgl(e.target.value)}
-                          className="px-2 py-1 rounded bg-white text-slate-950 font-bold text-[11px] border border-slate-300"
-                        />
-                        <div className="flex items-center gap-1 flex-1 min-w-[120px]">
-                          <span className="text-[11px] font-bold text-amber-300">Rp</span>
-                          <input
-                            type="number"
-                            value={saldoAktualCashInput}
-                            onChange={(e) => setSaldoAktualCashInput(e.target.value)}
-                            placeholder="Isi saldo cash fisik..."
-                            className="w-full px-2 py-1 rounded bg-white text-slate-950 font-black text-xs text-right tabular-nums border border-amber-400 focus:outline-none"
-                          />
+                          <p className="text-[10px] text-blue-200/85 mt-0.5">
+                            Masuk Cash − (Pengeluaran + Setor Cash)
+                          </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={simpanSaldoAktualHarian}
-                          className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] transition cursor-pointer shrink-0"
-                        >
-                          💾 Simpan
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* 3. Saldo Rekening Admin Cabang */}
-                    <div className="lg:col-span-3 bg-gradient-to-r from-slate-900 via-indigo-950 to-purple-950 text-white px-3.5 py-2.5 rounded-lg border border-indigo-800/80 flex items-center justify-between">
-                      <div>
-                        <span className="text-[10px] font-extrabold tracking-wide text-indigo-200 uppercase">
-                          🏦 Saldo Rekening
-                        </span>
-                        <p className="text-[10px] text-indigo-200/85 mt-0.5">
-                          {activeCabang === 'PURWOKERTO'
-                            ? `TF Owner: ${fmtRp(kasData.summary.transferMasukOwnerPwt || 0)}`
-                            : `TF Masuk − Setor TF`}
+                        <p className="text-lg font-black tracking-tight text-white tabular-nums">
+                          {fmtRp(saldoSistemCash)}
                         </p>
                       </div>
-                      <p className="text-lg font-black tracking-tight text-white tabular-nums">
-                        {fmtRp(kasData.summary.saldoRekeningAdminCabang)}
-                      </p>
-                    </div>
-                  </div>
 
-                  {/* BARIS 4: TABEL REKAPAN HARIAN BULANAN + KOLOM SALDO AKTUAL CASH */}
-                  <div className="pt-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-extrabold text-xs text-slate-800">
-                        📊 Tabel Rekapan Harian Kas &amp; Setoran ({kasBulan})
-                      </h3>
-                      <span className="text-[10px] text-slate-500">
-                        *Kolom <strong>SALDO AKTUAL CASH</strong> kosong sebelum admin menginput &amp; menekan tombol <strong>Simpan</strong>
-                      </span>
-                    </div>
+                      {/* 2. Input & Simpan Saldo Aktual Cash + Badge Peringatan Fleksibel */}
+                      <div
+                        className={`lg:col-span-5 px-3 py-2 rounded-lg border flex flex-col justify-between gap-1.5 transition-colors ${
+                          perluPeringatanMerah
+                            ? 'bg-rose-950 text-white border-rose-600'
+                            : 'bg-emerald-950 text-white border-emerald-600'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="text-[10px] font-extrabold tracking-wide text-amber-300 uppercase">
+                            🧮 Input Saldo Aktual Cash (Fisik)
+                          </span>
 
-                    <div className="overflow-auto max-h-[calc(100vh-260px)] border border-slate-300 rounded-lg">
-                      <table className="w-full text-[11px] border-collapse whitespace-nowrap font-mono">
-                        <thead className="bg-slate-800 text-white sticky top-0 z-10 font-sans">
-                          <tr>
-                            <th className="py-1.5 px-2 text-center border border-slate-600">TANGGAL</th>
-                            <th className="py-1.5 px-2 text-right border border-slate-600">SETORAN MSK</th>
-                            <th className="py-1.5 px-2 text-right border border-slate-600">BBM</th>
-                            <th className="py-1.5 px-2 text-right border border-slate-600">LB</th>
-                            <th className="py-1.5 px-2 text-right border border-slate-600 bg-sky-900">
-                              TOTAL SETORAN
-                            </th>
-                            <th className="py-1.5 px-2 text-right border border-slate-600">LOKALAN TUNAI</th>
-                            <th className="py-1.5 px-2 text-right border border-slate-600">TAGIHAN MASUK</th>
-                            <th className="py-1.5 px-2 text-right border border-slate-600 text-rose-300">
-                              TAGIHAN DIST+KIRIM
-                            </th>
-                            <th className="py-1.5 px-2 text-right border border-slate-600 text-amber-300">
-                              KAS KELUAR
-                            </th>
-                            <th className="py-1.5 px-2 text-right border border-slate-600 bg-emerald-900">
-                              SETOR CASH
-                            </th>
-                            <th className="py-1.5 px-2 text-right border border-slate-600 bg-indigo-900">
-                              SETOR TRANSFER
-                            </th>
-                            <th className="py-1.5 px-2 text-right border border-slate-600 bg-blue-950 text-amber-300">
-                              SALDO AKTUAL CASH
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {loadingKas ? (
-                            <tr>
-                              <td colSpan={12} className="p-4 text-center font-sans text-slate-500">
-                                Menghitung rekapan harian...
-                              </td>
-                            </tr>
+                          {hasAktualInput ? (
+                            <span
+                              className={`px-2 py-0.5 rounded text-[9px] font-black ${
+                                selisihAktif === 0
+                                  ? 'bg-emerald-500 text-emerald-950'
+                                  : selisihAktif > 0
+                                  ? 'bg-sky-400 text-slate-950'
+                                  : 'bg-rose-600 text-white'
+                              }`}
+                            >
+                              {selisihAktif === 0
+                                ? '✓ KLOP DENGAN SISTEM'
+                                : selisihAktif > 0
+                                ? `LEBIH +${fmtRp(selisihAktif)}`
+                                : `⚠️ MINUS ${fmtRp(selisihAktif)}`}
+                            </span>
+                          ) : !lastSavedEntry ? (
+                            <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black">
+                              ⚠️ BELUM ADA OPNAME (−{fmtRp(saldoSistemCash)})
+                            </span>
+                          ) : !sudahInputHariIni ? (
+                            <span className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-black">
+                              ⏰ HARI INI BELUM DIINPUT (Terakhir {lastSavedEntry.tanggal}: {fmtRp(lastSavedEntry.saldoAktualTersimpan)})
+                            </span>
+                          ) : selisihAktif === 0 ? (
+                            <span className="px-2 py-0.5 rounded bg-emerald-500 text-emerald-950 text-[9px] font-black">
+                              ✓ OPNAME HARI INI KLOP ({fmtRp(nilaiAktualAcuan)})
+                            </span>
+                          ) : selisihAktif > 0 ? (
+                            <span className="px-2 py-0.5 rounded bg-sky-400 text-slate-950 text-[9px] font-black">
+                              LEBIH +{fmtRp(selisihAktif)} ({fmtRp(nilaiAktualAcuan)})
+                            </span>
                           ) : (
-                            dailyWithSaldo.map((d: any) => (
-                              <tr
-                                key={d.tanggalISO}
-                                className={
-                                  d.hasActivity
-                                    ? 'bg-white hover:bg-sky-50'
-                                    : 'bg-slate-50/60 text-slate-400'
-                                }
-                              >
-                                <td className="py-1 px-2 text-center border border-slate-200 font-semibold text-slate-800">
-                                  {d.tanggal}
-                                </td>
-                                <td className="py-1 px-2 text-right border border-slate-200">
-                                  {fmtDash(d.setoranMsk)}
-                                </td>
-                                <td className="py-1 px-2 text-right border border-slate-200">
-                                  {fmtDash(d.bbm)}
-                                </td>
-                                <td className="py-1 px-2 text-right border border-slate-200">
-                                  {fmtDash(d.lb)}
-                                </td>
-                                <td className="py-1 px-2 text-right border border-slate-200 font-bold text-slate-900 bg-sky-50/40">
-                                  {fmtDash(d.totalSetoran)}
-                                </td>
-                                <td className="py-1 px-2 text-right border border-slate-200">
-                                  {fmtDash(d.lokalanTunai)}
-                                </td>
-                                <td className="py-1 px-2 text-right border border-slate-200">
-                                  {fmtDash(d.tagihanMasuk)}
-                                </td>
-                                <td className="py-1 px-2 text-right border border-slate-200 font-semibold text-rose-600">
-                                  {fmtDash(d.tagihanDistKirim)}
-                                </td>
-                                <td className="py-1 px-2 text-right border border-slate-200 font-semibold text-amber-700">
-                                  {fmtDash(d.kasKeluarHarian)}
-                                </td>
-                                <td className="py-1 px-2 text-right border border-slate-200 font-bold text-emerald-800 bg-emerald-50/30">
-                                  {fmtDash(d.setorCash)}
-                                </td>
-                                <td className="py-1 px-2 text-right border border-slate-200 font-bold text-indigo-800 bg-indigo-50/30">
-                                  {fmtDash(d.setorTransfer)}
-                                </td>
-                                <td
-                                  className={`py-1 px-2 text-right border border-slate-200 font-black bg-blue-50/50 ${
-                                    d.saldoAktualTersimpan === null
-                                      ? 'text-slate-300'
-                                      : d.selisihHarian !== null && d.selisihHarian < 0
-                                      ? 'text-rose-700'
-                                      : 'text-blue-950'
-                                  }`}
-                                >
-                                  {d.saldoAktualTersimpan === null ? (
-                                    '-'
-                                  ) : (
-                                    <span>
-                                      {d.saldoAktualTersimpan.toLocaleString('id-ID')}
-                                      {d.selisihHarian !== null && d.selisihHarian < 0 && (
-                                        <span className="ml-1 text-[9px] text-rose-600 font-sans">
-                                          ({d.selisihHarian.toLocaleString('id-ID')})
-                                        </span>
-                                      )}
-                                    </span>
-                                  )}
+                            <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black">
+                              ⚠️ MINUS {fmtRp(selisihAktif)} (Aktual {fmtRp(nilaiAktualAcuan)})
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <input
+                            type="date"
+                            value={saldoAktualTgl}
+                            onChange={(e) => setSaldoAktualTgl(e.target.value)}
+                            className="px-2 py-1 rounded bg-white text-slate-950 font-bold text-[11px] border border-slate-300"
+                          />
+                          <div className="flex items-center gap-1 flex-1 min-w-[120px]">
+                            <span className="text-[11px] font-bold text-amber-300">Rp</span>
+                            <input
+                              type="number"
+                              value={saldoAktualCashInput}
+                              onChange={(e) => setSaldoAktualCashInput(e.target.value)}
+                              placeholder="Isi saldo cash fisik..."
+                              className="w-full px-2 py-1 rounded bg-white text-slate-950 font-black text-xs text-right tabular-nums border border-amber-400 focus:outline-none"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={simpanSaldoAktualHarian}
+                            className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] transition cursor-pointer shrink-0"
+                          >
+                            💾 Simpan
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 3. Saldo Rekening Admin Cabang */}
+                      <div className="lg:col-span-3 bg-gradient-to-r from-slate-900 via-indigo-950 to-purple-950 text-white px-3.5 py-2.5 rounded-lg border border-indigo-800/80 flex items-center justify-between">
+                        <div>
+                          <span className="text-[10px] font-extrabold tracking-wide text-indigo-200 uppercase">
+                            🏦 Saldo Rekening
+                          </span>
+                          <p className="text-[10px] text-indigo-200/85 mt-0.5">
+                            {activeCabang === 'PURWOKERTO'
+                              ? `TF Owner: ${fmtRp(kasData.summary.transferMasukOwnerPwt || 0)}`
+                              : `TF Masuk − Setor TF`}
+                          </p>
+                        </div>
+                        <p className="text-lg font-black tracking-tight text-white tabular-nums">
+                          {fmtRp(kasData.summary.saldoRekeningAdminCabang)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* TABEL REKAPAN HARIAN BULANAN + KOLOM SALDO AKTUAL CASH */}
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-extrabold text-xs text-slate-800">
+                          📊 Tabel Rekapan Harian Kas &amp; Setoran ({kasBulan})
+                        </h3>
+                        <span className="text-[10px] text-slate-500">
+                          *Kolom <strong>SALDO AKTUAL CASH</strong> kosong sebelum admin menginput &amp; menekan tombol <strong>Simpan</strong>
+                        </span>
+                      </div>
+
+                      <div className="overflow-auto max-h-[75vh] border border-slate-300 rounded-lg">
+                        <table className="w-full text-[11px] border-collapse whitespace-nowrap font-mono">
+                          <thead className="bg-slate-800 text-white sticky top-0 z-10 font-sans">
+                            <tr>
+                              <th className="py-1.5 px-2 text-center border border-slate-600">TANGGAL</th>
+                              <th className="py-1.5 px-2 text-right border border-slate-600">SETORAN MSK</th>
+                              <th className="py-1.5 px-2 text-right border border-slate-600">BBM</th>
+                              <th className="py-1.5 px-2 text-right border border-slate-600">LB</th>
+                              <th className="py-1.5 px-2 text-right border border-slate-600 bg-sky-900">
+                                TOTAL SETORAN
+                              </th>
+                              <th className="py-1.5 px-2 text-right border border-slate-600">LOKALAN TUNAI</th>
+                              <th className="py-1.5 px-2 text-right border border-slate-600">TAGIHAN MASUK</th>
+                              <th className="py-1.5 px-2 text-right border border-slate-600 text-rose-300">
+                                TAGIHAN DIST+KIRIM
+                              </th>
+                              <th className="py-1.5 px-2 text-right border border-slate-600 text-amber-300">
+                                KAS KELUAR
+                              </th>
+                              <th className="py-1.5 px-2 text-right border border-slate-600 bg-emerald-900">
+                                SETOR CASH
+                              </th>
+                              <th className="py-1.5 px-2 text-right border border-slate-600 bg-indigo-900">
+                                SETOR TRANSFER
+                              </th>
+                              <th className="py-1.5 px-2 text-right border border-slate-600 bg-blue-950 text-amber-300">
+                                SALDO AKTUAL CASH
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {loadingKas ? (
+                              <tr>
+                                <td colSpan={12} className="p-4 text-center font-sans text-slate-500">
+                                  Menghitung rekapan harian...
                                 </td>
                               </tr>
-                            ))
-                          )}
-                        </tbody>
-                        <tfoot className="bg-sky-100 font-extrabold text-slate-950 sticky bottom-0 border-t-2 border-slate-400">
-                          <tr>
-                            <td className="py-1.5 px-2 text-center border border-slate-300 font-sans">
-                              TOTAL
-                            </td>
-                            <td className="py-1.5 px-2 text-right border border-slate-300">
-                              {fmtDash(rt.setoranMsk)}
-                            </td>
-                            <td className="py-1.5 px-2 text-right border border-slate-300">
-                              {fmtDash(rt.bbm)}
-                            </td>
-                            <td className="py-1.5 px-2 text-right border border-slate-300">
-                              {fmtDash(rt.lb)}
-                            </td>
-                            <td className="py-1.5 px-2 text-right border border-slate-300 bg-sky-200">
-                              {fmtDash(rt.totalSetoran)}
-                            </td>
-                            <td className="py-1.5 px-2 text-right border border-slate-300">
-                              {fmtDash(rt.lokalanTunai)}
-                            </td>
-                            <td className="py-1.5 px-2 text-right border border-slate-300">
-                              {fmtDash(rt.tagihanMasuk)}
-                            </td>
-                            <td className="py-1.5 px-2 text-right border border-slate-300 text-rose-700">
-                              {fmtDash(rt.tagihanDistKirim)}
-                            </td>
-                            <td className="py-1.5 px-2 text-right border border-slate-300 text-amber-800">
-                              {fmtDash(kasData.summary.totalBiayaOperasionalGajiKasbon)}
-                            </td>
-                            <td className="py-1.5 px-2 text-right border border-slate-300 bg-emerald-200/70">
-                              {fmtDash(rt.setorCash)}
-                            </td>
-                            <td className="py-1.5 px-2 text-right border border-slate-300 bg-indigo-200/70">
-                              {fmtDash(rt.setorTransfer)}
-                            </td>
-                            <td className="py-1.5 px-2 text-right border border-slate-300 bg-blue-950 text-amber-300">
-                              {lastSavedEntry
-                                ? Number(lastSavedEntry.saldoAktualTersimpan).toLocaleString('id-ID')
-                                : '-'}
-                            </td>
-                          </tr>
-                        </tfoot>
-                      </table>
+                            ) : (
+                              dailyWithSaldo.map((d: any) => (
+                                <tr
+                                  key={d.tanggalISO}
+                                  className={
+                                    d.hasActivity
+                                      ? 'bg-white hover:bg-sky-50'
+                                      : 'bg-slate-50/60 text-slate-400'
+                                  }
+                                >
+                                  <td className="py-1 px-2 text-center border border-slate-200 font-semibold text-slate-800">
+                                    {d.tanggal}
+                                  </td>
+                                  <td className="py-1 px-2 text-right border border-slate-200">
+                                    {fmtDash(d.setoranMsk)}
+                                  </td>
+                                  <td className="py-1 px-2 text-right border border-slate-200">
+                                    {fmtDash(d.bbm)}
+                                  </td>
+                                  <td className="py-1 px-2 text-right border border-slate-200">
+                                    {fmtDash(d.lb)}
+                                  </td>
+                                  <td className="py-1 px-2 text-right border border-slate-200 font-bold text-slate-900 bg-sky-50/40">
+                                    {fmtDash(d.totalSetoran)}
+                                  </td>
+                                  <td className="py-1 px-2 text-right border border-slate-200">
+                                    {fmtDash(d.lokalanTunai)}
+                                  </td>
+                                  <td className="py-1 px-2 text-right border border-slate-200">
+                                    {fmtDash(d.tagihanMasuk)}
+                                  </td>
+                                  <td className="py-1 px-2 text-right border border-slate-200 font-semibold text-rose-600">
+                                    {fmtDash(d.tagihanDistKirim)}
+                                  </td>
+                                  <td className="py-1 px-2 text-right border border-slate-200 font-semibold text-amber-700">
+                                    {fmtDash(d.kasKeluarHarian)}
+                                  </td>
+                                  <td className="py-1 px-2 text-right border border-slate-200 font-bold text-emerald-800 bg-emerald-50/30">
+                                    {fmtDash(d.setorCash)}
+                                  </td>
+                                  <td className="py-1 px-2 text-right border border-slate-200 font-bold text-indigo-800 bg-indigo-50/30">
+                                    {fmtDash(d.setorTransfer)}
+                                  </td>
+                                  <td
+                                    className={`py-1 px-2 text-right border border-slate-200 font-black bg-blue-50/50 ${
+                                      d.saldoAktualTersimpan === null
+                                        ? 'text-slate-300'
+                                        : d.selisihHarian !== null && d.selisihHarian < 0
+                                        ? 'text-rose-700'
+                                        : 'text-blue-950'
+                                    }`}
+                                  >
+                                    {d.saldoAktualTersimpan === null ? (
+                                      '-'
+                                    ) : (
+                                      <span>
+                                        {d.saldoAktualTersimpan.toLocaleString('id-ID')}
+                                        {d.selisihHarian !== null && d.selisihHarian < 0 && (
+                                          <span className="ml-1 text-[9px] text-rose-600 font-sans">
+                                            ({d.selisihHarian.toLocaleString('id-ID')})
+                                          </span>
+                                        )}
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                          <tfoot className="bg-sky-100 font-extrabold text-slate-950 sticky bottom-0 border-t-2 border-slate-400">
+                            <tr>
+                              <td className="py-1.5 px-2 text-center border border-slate-300 font-sans">
+                                TOTAL
+                              </td>
+                              <td className="py-1.5 px-2 text-right border border-slate-300">
+                                {fmtDash(rt.setoranMsk)}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border border-slate-300">
+                                {fmtDash(rt.bbm)}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border border-slate-300">
+                                {fmtDash(rt.lb)}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border border-slate-300 bg-sky-200">
+                                {fmtDash(rt.totalSetoran)}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border border-slate-300">
+                                {fmtDash(rt.lokalanTunai)}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border border-slate-300">
+                                {fmtDash(rt.tagihanMasuk)}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border border-slate-300 text-rose-700">
+                                {fmtDash(rt.tagihanDistKirim)}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border border-slate-300 text-amber-800">
+                                {fmtDash(kasData.summary.totalBiayaOperasionalGajiKasbon)}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border border-slate-300 bg-emerald-200/70">
+                                {fmtDash(rt.setorCash)}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border border-slate-300 bg-indigo-200/70">
+                                {fmtDash(rt.setorTransfer)}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border border-slate-300 bg-blue-950 text-amber-300">
+                                {lastSavedEntry
+                                  ? Number(lastSavedEntry.saldoAktualTersimpan).toLocaleString('id-ID')
+                                  : '-'}
+                              </td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -5714,136 +5676,467 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
             </div>
           )}
 
-          {/* ==================== 7. ARMADA & KIR ==================== */}
-          {activeMenu === 'armada' && (
-            <div className="space-y-4">
-              <form
-                onSubmit={simpanArmada}
-                className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5 grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end"
-              >
-                <div>
-                  <label className="block font-bold mb-1">Nopol *</label>
-                  <input
-                    type="text"
-                    value={armNopol}
-                    onChange={(e) => setArmNopol(e.target.value)}
-                    placeholder="R 1234 AB"
-                    className="w-full px-2 py-1.5 border rounded uppercase"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Jenis Unit</label>
-                  <input
-                    type="text"
-                    value={armJenis}
-                    onChange={(e) => setArmJenis(e.target.value)}
-                    placeholder="L300 / CDE / CDD"
-                    className="w-full px-2 py-1.5 border rounded uppercase"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Jatuh Tempo KIR</label>
-                  <input
-                    type="date"
-                    value={armKir}
-                    onChange={(e) => setArmKir(e.target.value)}
-                    className="w-full px-2 py-1.5 border rounded"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Jatuh Tempo Pajak</label>
-                  <input
-                    type="date"
-                    value={armPajak}
-                    onChange={(e) => setArmPajak(e.target.value)}
-                    className="w-full px-2 py-1.5 border rounded"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Jatuh Tempo STNK</label>
-                  <input
-                    type="date"
-                    value={armStnk}
-                    onChange={(e) => setArmStnk(e.target.value)}
-                    className="w-full px-2 py-1.5 border rounded"
-                  />
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={armKet}
-                    onChange={(e) => setArmKet(e.target.value)}
-                    placeholder="Ket"
-                    className="w-full px-2 py-1.5 border rounded"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3 py-1.5 bg-blue-800 hover:bg-blue-900 text-white font-bold rounded shrink-0"
-                  >
-                    💾 Simpan
-                  </button>
-                </div>
-              </form>
+          {/* ==================== 7. ARMADA ==================== */}
+          {activeMenu === 'armada' && (() => {
+            const jmlUnit = armadaRows.length;
+            const kirKritis = armadaRows.filter((a) => a.sisaKir !== null && a.sisaKir <= 30).length;
+            const pajakKritis = armadaRows.filter((a) => a.sisaPajak !== null && a.sisaPajak <= 30).length;
+            const stnkKritis = armadaRows.filter((a) => a.sisaStnk !== null && a.sisaStnk <= 30).length;
 
-              <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                  <h2 className="font-bold text-sm">
-                    🚛 Monitoring KIR &amp; Pajak Armada — {activeCabang}
-                  </h2>
-                  {CabangSelectorCompact}  {/* <--- TARUH DI SINI */}
+            return (
+              <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-clip">
+                {/* STICKY HEADER KARTU TAB */}
+                <div className="sticky top-0 z-20 bg-slate-50/95 backdrop-blur border-b border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-extrabold text-sm text-blue-950 mr-1">
+                      🚛 Armada — {activeCabang}
+                    </h2>
+
+                    {/* Navigasi Sub-Tab */}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setArmSubTab('unit')}
+                        className={`px-3 py-1 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                          armSubTab === 'unit'
+                            ? 'bg-blue-950 text-white shadow-sm'
+                            : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        Unit Armada ({jmlUnit})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setArmSubTab('perawatan');
+                          loadArmadaMnt();
+                        }}
+                        className={`px-3 py-1 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                          armSubTab === 'perawatan'
+                            ? 'bg-teal-900 text-white shadow-sm'
+                            : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        🔧 Perawatan &amp; Sparepart ({armMntRows.length})
+                      </button>
+                    </div>
+
+                    {(kirKritis > 0 || pajakKritis > 0 || stnkKritis > 0) && armSubTab === 'unit' && (
+                      <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[11px] font-bold">
+                        ⚠ {kirKritis + pajakKritis + stnkKritis} Jatuh Tempo ≤ 30 Hr
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {CabangSelectorCompact}
+                    {armSubTab === 'unit' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setArmNopol('');
+                          setArmJenis('');
+                          setArmKir('');
+                          setArmPajak('');
+                          setArmStnk('');
+                          setArmKet('');
+                          setShowArmadaForm((prev) => !prev);
+                        }}
+                        className="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg text-xs cursor-pointer"
+                      >
+                        {showArmadaForm ? '✕ Tutup Form' : '➕ Tambah / Edit Unit'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (armSubTab === 'unit') {
+                          loadArmada();
+                        } else {
+                          loadArmadaMnt();
+                        }
+                      }}
+                      className="px-3 py-1 bg-blue-800 hover:bg-blue-900 text-white font-bold rounded-lg text-xs cursor-pointer"
+                    >
+                      🔄 Refresh
+                    </button>
+                  </div>
                 </div>
-                <div className="overflow-auto border border-slate-200 rounded">
-                  <table className="w-full border-collapse whitespace-nowrap">
-                    <thead className="bg-blue-950 text-white">
-                      <tr>
-                        <th className="p-2 text-left">Cabang</th>
-                        <th className="p-2 text-left">Nopol</th>
-                        <th className="p-2 text-left">Jenis</th>
-                        <th className="p-2 text-left">Tgl KIR</th>
-                        <th className="p-2 text-center">Status KIR</th>
-                        <th className="p-2 text-left">Tgl Pajak</th>
-                        <th className="p-2 text-center">Status Pajak</th>
-                        <th className="p-2 text-left">Tgl STNK</th>
-                        <th className="p-2 text-center">Status STNK</th>
-                        <th className="p-2 text-left">Keterangan</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {loadingArmada ? (
-                        <tr>
-                          <td colSpan={10} className="p-4 text-center text-slate-500">
-                            Memuat data armada...
-                          </td>
-                        </tr>
-                      ) : armadaRows.length === 0 ? (
-                        <tr>
-                          <td colSpan={10} className="p-4 text-center text-slate-500">
-                            Belum ada data armada terdaftar.
-                          </td>
-                        </tr>
-                      ) : (
-                        armadaRows.map((a) => (
-                          <tr key={a.id} className="hover:bg-slate-50">
-                            <td className="p-1.5 font-semibold">{a.cabang}</td>
-                            <td className="p-1.5 font-extrabold text-blue-950">{a.nopol}</td>
-                            <td className="p-1.5">{a.jenisKendaraan}</td>
-                            <td className="p-1.5">{a.tglKir}</td>
-                            <td className="p-1.5 text-center">{badgeSisaHari(a.sisaKir)}</td>
-                            <td className="p-1.5">{a.tglPajak}</td>
-                            <td className="p-1.5 text-center">{badgeSisaHari(a.sisaPajak)}</td>
-                            <td className="p-1.5">{a.tglStnk}</td>
-                            <td className="p-1.5 text-center">{badgeSisaHari(a.sisaStnk)}</td>
-                            <td className="p-1.5 text-slate-500">{a.keterangan}</td>
-                          </tr>
-                        ))
+
+                {/* ISI KONTEN */}
+                <div className="p-3.5 space-y-3">
+                  {/* SUB-TAB 1: DAFTAR UNIT ARMADA */}
+                  {armSubTab === 'unit' && (
+                    <>
+                      {/* FORM INPUT / EDIT UNIT (Tampil saat tombol diklik) */}
+                      {showArmadaForm && (
+                        <form
+                          onSubmit={simpanArmada}
+                          className="bg-slate-50/70 rounded-lg border border-slate-200 p-3 grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end text-[11px]"
+                        >
+                          <div>
+                            <label className="block font-bold mb-1">Nopol *</label>
+                            <input
+                              type="text"
+                              value={armNopol}
+                              onChange={(e) => setArmNopol(e.target.value)}
+                              placeholder="R 1234 AB"
+                              className="w-full px-2 py-1.5 border bg-white rounded uppercase"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold mb-1">Jenis Unit</label>
+                            <input
+                              type="text"
+                              value={armJenis}
+                              onChange={(e) => setArmJenis(e.target.value)}
+                              placeholder="L300 / CDE / CDD"
+                              className="w-full px-2 py-1.5 border bg-white rounded uppercase"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold mb-1">Jatuh Tempo KIR</label>
+                            <input
+                              type="date"
+                              value={armKir}
+                              onChange={(e) => setArmKir(e.target.value)}
+                              className="w-full px-2 py-1.5 border bg-white rounded"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold mb-1">Jatuh Tempo Pajak</label>
+                            <input
+                              type="date"
+                              value={armPajak}
+                              onChange={(e) => setArmPajak(e.target.value)}
+                              className="w-full px-2 py-1.5 border bg-white rounded"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold mb-1">Jatuh Tempo STNK</label>
+                            <input
+                              type="date"
+                              value={armStnk}
+                              onChange={(e) => setArmStnk(e.target.value)}
+                              className="w-full px-2 py-1.5 border bg-white rounded"
+                            />
+                          </div>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={armKet}
+                              onChange={(e) => setArmKet(e.target.value)}
+                              placeholder="Ket"
+                              className="w-full px-2 py-1.5 border bg-white rounded"
+                            />
+                            <button
+                              type="submit"
+                              className="px-3 py-1.5 bg-blue-800 hover:bg-blue-900 text-white font-bold rounded shrink-0 cursor-pointer"
+                            >
+                              💾 Simpan
+                            </button>
+                          </div>
+                        </form>
                       )}
-                    </tbody>
-                  </table>
+
+                      {/* TABEL MONITORING ARMADA */}
+                      <div className="overflow-auto max-h-[68vh] border border-slate-200 rounded-lg">
+                        <table className="w-full text-[11px] border-collapse whitespace-nowrap">
+                          <thead className="bg-blue-950 text-white sticky top-0 z-10">
+                            <tr>
+                              <th className="p-2 text-left">Cabang</th>
+                              <th className="p-2 text-left">Nopol</th>
+                              <th className="p-2 text-left">Jenis</th>
+                              <th className="p-2 text-left">Tgl KIR</th>
+                              <th className="p-2 text-center">Status KIR</th>
+                              <th className="p-2 text-left">Tgl Pajak</th>
+                              <th className="p-2 text-center">Status Pajak</th>
+                              <th className="p-2 text-left">Tgl STNK</th>
+                              <th className="p-2 text-center">Status STNK</th>
+                              <th className="p-2 text-left">Keterangan</th>
+                              <th className="p-2 text-center">Aksi</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {loadingArmada ? (
+                              <tr>
+                                <td colSpan={11} className="p-5 text-center text-slate-500">
+                                  Memuat data armada...
+                                </td>
+                              </tr>
+                            ) : armadaRows.length === 0 ? (
+                              <tr>
+                                <td colSpan={11} className="p-5 text-center text-slate-500">
+                                  Belum ada data armada terdaftar.
+                                </td>
+                              </tr>
+                            ) : (
+                              armadaRows.map((a) => (
+                                <tr key={a.id} className="hover:bg-slate-50">
+                                  <td className="p-1.5 font-semibold">{a.cabang}</td>
+                                  <td className="p-1.5 font-extrabold text-blue-950">{a.nopol}</td>
+                                  <td className="p-1.5">{a.jenisKendaraan}</td>
+                                  <td className="p-1.5">{a.tglKir}</td>
+                                  <td className="p-1.5 text-center">{badgeSisaHari(a.sisaKir)}</td>
+                                  <td className="p-1.5">{a.tglPajak}</td>
+                                  <td className="p-1.5 text-center">{badgeSisaHari(a.sisaPajak)}</td>
+                                  <td className="p-1.5">{a.tglStnk}</td>
+                                  <td className="p-1.5 text-center">{badgeSisaHari(a.sisaStnk)}</td>
+                                  <td className="p-1.5 text-slate-500">{a.keterangan}</td>
+                                  <td className="p-1.5 text-center space-x-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => editArmada(a)}
+                                      className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold cursor-pointer"
+                                    >
+                                      ✏️ Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => hapusArmada(a.id, a.nopol)}
+                                      className="px-2 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold cursor-pointer"
+                                    >
+                                      🗑️
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+
+                  {/* SUB-TAB 2: HISTORI PERAWATAN & SPAREPART */}
+                  {armSubTab === 'perawatan' && (
+                    <div className="space-y-3">
+                      {/* 3 Ringkasan Biaya Perawatan */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+                        <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                          <div className="text-slate-500 font-semibold">
+                            Total Biaya Perawatan ({armMntPeriode})
+                          </div>
+                          <div className="text-base font-black text-slate-900">
+                            {fmtRp(armMntSummary.totalBiaya)}
+                          </div>
+                        </div>
+                        <div className="bg-blue-50/60 p-2.5 rounded-lg border border-blue-200">
+                          <div className="text-blue-700 font-semibold">Dari Kas Gudang</div>
+                          <div className="text-base font-black text-blue-950">
+                            {fmtRp(armMntSummary.totalKasGudang)}
+                          </div>
+                        </div>
+                        <div className="bg-teal-50/60 p-2.5 rounded-lg border border-teal-200">
+                          <div className="text-teal-800 font-semibold">
+                            Dari Kas Penampung / Accounting
+                          </div>
+                          <div className="text-base font-black text-teal-950">
+                            {fmtRp(armMntSummary.totalKasPenampung)}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Form Input Perawatan & Sumber Dana */}
+                      <form
+                        onSubmit={simpanPerawatan}
+                        className="bg-slate-50/70 rounded-lg border border-slate-200 p-3 grid grid-cols-2 md:grid-cols-4 gap-2.5 items-end text-[11px]"
+                      >
+                        <div>
+                          <label className="block font-bold mb-1">Tanggal *</label>
+                          <input
+                            type="date"
+                            value={mntTanggal}
+                            onChange={(e) => setMntTanggal(e.target.value)}
+                            className="w-full px-2 py-1.5 border bg-white rounded"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold mb-1">Nopol Unit *</label>
+                          <select
+                            value={mntNopol}
+                            onChange={(e) => setMntNopol(e.target.value)}
+                            className="w-full px-2 py-1.5 border bg-white rounded font-bold"
+                            required
+                          >
+                            <option value="">-- Pilih Armada --</option>
+                            {armadaRows.map((a) => (
+                              <option key={a.id} value={a.nopol}>
+                                {a.nopol} ({a.jenisKendaraan || a.cabang})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-bold mb-1">Kategori</label>
+                          <select
+                            value={mntKategori}
+                            onChange={(e) => setMntKategori(e.target.value)}
+                            className="w-full px-2 py-1.5 border bg-white rounded"
+                          >
+                            <option value="SERVIS RUTIN">SERVIS RUTIN</option>
+                            <option value="GANTI OLI">GANTI OLI</option>
+                            <option value="SPAREPART">SPAREPART</option>
+                            <option value="BAN / VELG">BAN / VELG</option>
+                            <option value="BODY / LAS">BODY / LAS</option>
+                            <option value="KIR">KIR (Auto +6 Bln)</option>
+                            <option value="PAJAK TAHUNAN">PAJAK TAHUNAN (Auto +1 Thn)</option>
+                            <option value="PAJAK 5 TAHUNAN / STNK">PAJAK 5 TAHUNAN / STNK (Auto +5 Thn)</option>
+                            <option value="LAIN-LAIN">LAIN-LAIN</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-bold mb-1">Sumber Dana (Link Kas) *</label>
+                          <select
+                            value={mntSumber}
+                            onChange={(e) => setMntSumber(e.target.value as any)}
+                            className="w-full px-2 py-1.5 border bg-white rounded font-bold text-teal-900"
+                          >
+                            <option value="KAS_GUDANG">💵 Kas Gudang Cabang</option>
+                            <option value="KAS_PENAMPUNG">🏦 Kas Penampung / Accounting</option>
+                            <option value="TIDAK_TERHUBUNG">📋 Catat Histori Saja (Tanpa Kas)</option>
+                          </select>
+                        </div>
+                        <div className="col-span-2">
+                          <label className="block font-bold mb-1">
+                            Uraian Perawatan / Sparepart *
+                          </label>
+                          <input
+                            type="text"
+                            value={mntUraian}
+                            onChange={(e) => setMntUraian(e.target.value)}
+                            placeholder="Contoh: Ganti kampas rem depan + oli mesin"
+                            className="w-full px-2 py-1.5 border bg-white rounded"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold mb-1">Bengkel / Toko</label>
+                          <input
+                            type="text"
+                            value={mntBengkel}
+                            onChange={(e) => setMntBengkel(e.target.value)}
+                            placeholder="Nama bengkel"
+                            className="w-full px-2 py-1.5 border bg-white rounded"
+                          />
+                        </div>
+                        <div className="flex gap-2">
+                          <div className="flex-1">
+                            <label className="block font-bold mb-1">Nominal (Rp) *</label>
+                            <input
+                              type="number"
+                              value={mntNominal}
+                              onChange={(e) => setMntNominal(e.target.value)}
+                              placeholder="250000"
+                              className="w-full px-2 py-1.5 border bg-white rounded font-bold text-right"
+                              required
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            className="self-end px-3 py-1.5 bg-teal-800 hover:bg-teal-900 text-white font-bold rounded shrink-0 cursor-pointer"
+                          >
+                            💾 Simpan
+                          </button>
+                        </div>
+                      </form>
+
+                      {/* Filter Bulan & Tabel Histori Perawatan */}
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-700">
+                          Riwayat Perawatan &amp; Sparepart — {armMntPeriode}
+                        </span>
+                        <input
+                          type="month"
+                          value={armMntPeriode}
+                          onChange={(e) => setArmMntPeriode(e.target.value)}
+                          className="px-2 py-1 border rounded text-xs font-bold"
+                        />
+                      </div>
+
+                      <div className="overflow-auto max-h-[55vh] border border-slate-200 rounded-lg">
+                        <table className="w-full text-[11px] border-collapse whitespace-nowrap">
+                          <thead className="bg-teal-900 text-white sticky top-0 z-10">
+                            <tr>
+                              <th className="p-2 text-left">Tanggal</th>
+                              <th className="p-2 text-left">Nopol</th>
+                              <th className="p-2 text-left">Kategori</th>
+                              <th className="p-2 text-left">Uraian &amp; Bengkel</th>
+                              <th className="p-2 text-center">Sumber Dana</th>
+                              <th className="p-2 text-right">Nominal</th>
+                              <th className="p-2 text-center">Aksi</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {loadingArmMnt ? (
+                              <tr>
+                                <td colSpan={7} className="p-4 text-center text-slate-500">
+                                  Memuat histori perawatan...
+                                </td>
+                              </tr>
+                            ) : armMntRows.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} className="p-4 text-center text-slate-500">
+                                  Belum ada histori perawatan pada periode {armMntPeriode}.
+                                </td>
+                              </tr>
+                            ) : (
+                              armMntRows.map((m) => (
+                                <tr key={m.id} className="hover:bg-slate-50">
+                                  <td className="p-1.5 font-semibold">{m.tanggal}</td>
+                                  <td className="p-1.5 font-extrabold text-blue-950">{m.nopol}</td>
+                                  <td className="p-1.5">{m.kategori}</td>
+                                  <td className="p-1.5">
+                                    <div className="font-semibold text-slate-900">{m.uraian}</div>
+                                    {m.bengkel && (
+                                      <div className="text-[10px] text-slate-500">
+                                        Bengkel: {m.bengkel}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="p-1.5 text-center">
+                                    <span
+                                      className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                                        m.sumberDana === 'KAS_GUDANG'
+                                          ? 'bg-blue-100 text-blue-900'
+                                          : m.sumberDana === 'KAS_PENAMPUNG'
+                                          ? 'bg-teal-100 text-teal-900'
+                                          : 'bg-slate-100 text-slate-600'
+                                      }`}
+                                    >
+                                      {m.sumberDana === 'KAS_GUDANG'
+                                        ? 'KAS GUDANG'
+                                        : m.sumberDana === 'KAS_PENAMPUNG'
+                                        ? 'KAS PENAMPUNG'
+                                        : 'HISTORI SAJA'}
+                                    </span>
+                                  </td>
+                                  <td className="p-1.5 text-right font-black text-rose-700">
+                                    {fmtRp(m.nominal)}
+                                  </td>
+                                  <td className="p-1.5 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => hapusPerawatan(m.id)}
+                                      className="px-2 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold cursor-pointer"
+                                    >
+                                      🗑️
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ==================== 8. LAPORAN BULANAN (1 KARTU DINAMIS PENUH & STICKY HEADER) ==================== */}
           {activeMenu === 'laporan' && (() => {
@@ -6313,257 +6606,9 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
             );
           })()}
           
-          {/* ==================== 10. KAS PENAMPUNG (ACCOUNTING HOLDER) ==================== */}
+          {/* ==================== 10. KAS PENAMPUNG ==================== */}
           {activeMenu === 'penampung' && (
-            <div className="space-y-3 text-xs">
-              {/* Header */}
-              <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-extrabold text-sm text-blue-950">
-                    🏦 Kas Penampung &amp; Kontrol Setoran Pusat (Accounting Holder) — {penBulan}
-                  </h2>
-                  <p className="text-[11px] text-slate-500">
-                    Menampung seluruh setoran cabang, mencatat transfer setoran ke Pusat (JKT), pengeluaran non-gudang &amp; kontrol jatuh tempo H+4.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="month"
-                    value={penBulan}
-                    onChange={(e) => setPenBulan(e.target.value)}
-                    className="px-2.5 py-1 border border-slate-300 rounded-lg font-bold bg-sky-50/40"
-                  />
-                  <button
-                    onClick={loadPenampung}
-                    className="px-3 py-1.5 bg-blue-800 hover:bg-blue-900 text-white font-bold rounded-lg"
-                  >
-                    🔄 Muat Data
-                  </button>
-                </div>
-              </div>
-
-              {penData?.summary && (
-                <>
-                  {/* 5 Kartu Ringkasan Likuiditas Penampung vs Jatuh Tempo H+4 */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                    <div className="bg-gradient-to-br from-white to-emerald-50/80 p-3 rounded-xl border border-emerald-200 shadow-sm">
-                      <p className="text-[10px] font-bold text-slate-500">Setoran Cabang Masuk</p>
-                      <p className="text-base font-black text-emerald-700 mt-1">
-                        {fmtRp(penData.summary.totalDanaMasukPenampung)}
-                      </p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        Cash {fmtRp(penData.summary.totalSetorCashCabang)} • TF {fmtRp(penData.summary.totalSetorTransferCabang)}
-                      </p>
-                    </div>
-
-                    <div className="bg-gradient-to-br from-white to-indigo-50/80 p-3 rounded-xl border border-indigo-200 shadow-sm">
-                      <p className="text-[10px] font-bold text-slate-500">Sudah Setor Pusat (TF)</p>
-                      <p className="text-base font-black text-indigo-800 mt-1">
-                        {fmtRp(penData.summary.totalSetorPusat)}
-                      </p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">Transfer ke rekening JKT</p>
-                    </div>
-
-                    <div className="bg-gradient-to-br from-white to-amber-50/80 p-3 rounded-xl border border-amber-200 shadow-sm">
-                      <p className="text-[10px] font-bold text-slate-500">Pengeluaran Non-Gudang</p>
-                      <p className="text-base font-black text-amber-700 mt-1">
-                        {fmtRp(penData.summary.totalKeluarNonGudang)}
-                      </p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">Cicilan, ATK, Owner, dll</p>
-                    </div>
-
-                    <div className="bg-gradient-to-br from-white to-rose-50/80 p-3 rounded-xl border border-rose-200 shadow-sm">
-                      <p className="text-[10px] font-bold text-rose-800">Sisa Jatuh Tempo (H+4)</p>
-                      <p className="text-base font-black text-rose-700 mt-1">
-                        {fmtRp(Math.round(penData.summary.sisaKewajibanJatuhTempoH4))}
-                      </p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        Acuan tagihan pusat s/d hari ini
-                      </p>
-                    </div>
-
-                    <div className="col-span-2 sm:col-span-1 bg-gradient-to-r from-blue-950 to-sky-900 text-white p-3 rounded-xl shadow-md">
-                      <p className="text-[10px] font-bold text-sky-200 uppercase">Saldo Riil Penampung</p>
-                      <p className="text-lg font-black mt-1">
-                        {fmtRp(penData.summary.saldoRiilPenampung)}
-                      </p>
-                      <p className="text-[10px] text-sky-200/90 mt-0.5">
-                        Total Kewajiban Bulan: {fmtRp(Math.round(penData.summary.totalKewajibanBulanIni))}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Form Input Setor Pusat & Pengeluaran Non-Gudang */}
-                  <form
-                    onSubmit={simpanPenampung}
-                    className="bg-white rounded-xl border border-slate-200 shadow-sm p-3.5 space-y-2.5"
-                  >
-                    <h3 className="font-extrabold text-blue-950 text-xs">
-                      ➕ Catat Setor Pusat (Transfer) / Pengeluaran Non-Gudang
-                    </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
-                      <input
-                        type="date"
-                        value={penForm.tanggal}
-                        onChange={(e) => setPenForm({ ...penForm, tanggal: e.target.value })}
-                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-semibold"
-                        required
-                      />
-                      <select
-                        value={penForm.kategori}
-                        onChange={(e) => setPenForm({ ...penForm, kategori: e.target.value })}
-                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold bg-sky-50/40"
-                      >
-                        <option value="SETOR_PUSAT">SETOR PUSAT (TRANSFER JKT)</option>
-                        <option value="CICILAN_KENDARAAN">CICILAN KENDARAAN</option>
-                        <option value="ORDER_ATK">ORDER ATK &amp; BARCODE</option>
-                        <option value="SETOR_OWNER">SETOR / TARIK OWNER</option>
-                        <option value="OPERASIONAL_PUSAT">OPERASIONAL NON-GUDANG</option>
-                        <option value="MASUK_LAIN">PEMASUKAN PENAMPUNG LAIN</option>
-                      </select>
-                      <select
-                        value={penForm.cabangTerkait}
-                        onChange={(e) => setPenForm({ ...penForm, cabangTerkait: e.target.value })}
-                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-semibold"
-                      >
-                        <option value="ALL">GABUNGAN / REGIONAL</option>
-                        <option value="PURWOKERTO">PURWOKERTO</option>
-                        <option value="CILACAP">CILACAP</option>
-                        <option value="PURBALINGGA">PURBALINGGA</option>
-                        <option value="BANJARNEGARA">BANJARNEGARA</option>
-                        <option value="KEBUMEN">KEBUMEN</option>
-                        <option value="BANYUMAS SELATAN">BANYUMAS SELATAN</option>
-                      </select>
-                      <input
-                        type="text"
-                        placeholder="Uraian / No. Bukti Transfer..."
-                        value={penForm.uraian}
-                        onChange={(e) => setPenForm({ ...penForm, uraian: e.target.value })}
-                        className="lg:col-span-2 px-2.5 py-1.5 border border-slate-300 rounded-lg"
-                        required
-                      />
-                      <div className="flex gap-1.5">
-                        <input
-                          type="number"
-                          placeholder="Nominal Rp"
-                          value={penForm.nominal}
-                          onChange={(e) => setPenForm({ ...penForm, nominal: e.target.value })}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold text-right"
-                          required
-                        />
-                        <button
-                          type="submit"
-                          disabled={savingPen}
-                          className="px-3 py-1.5 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-bold whitespace-nowrap"
-                        >
-                          {savingPen ? '...' : 'Simpan'}
-                        </button>
-                      </div>
-                    </div>
-                  </form>
-
-                  {/* Grid Bawah: Rekap Setoran Per Cabang + Riwayat Mutasi Penampung */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-                    {/* Rekap Setoran Masuk Per Cabang */}
-                    <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                      <div className="bg-slate-50 px-3 py-2 border-b font-extrabold text-blue-950">
-                        📥 Rekap Setoran Cabang ke Penampung
-                      </div>
-                      <table className="w-full border-collapse text-[11px]">
-                        <thead className="bg-blue-950 text-white">
-                          <tr>
-                            <th className="p-2 text-left">Cabang</th>
-                            <th className="p-2 text-right">Setor Cash</th>
-                            <th className="p-2 text-right">Setor Transfer</th>
-                            <th className="p-2 text-right">Total Masuk</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200">
-                          {(penData.rekapPerCabang || []).map((c: any) => (
-                            <tr key={c.cabang} className="hover:bg-slate-50">
-                              <td className="p-2 font-bold text-blue-950">{c.cabang}</td>
-                              <td className="p-2 text-right">{fmtRp(c.setorCash)}</td>
-                              <td className="p-2 text-right">{fmtRp(c.setorTransfer)}</td>
-                              <td className="p-2 text-right font-extrabold text-emerald-700">
-                                {fmtRp(c.totalMasuk)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Riwayat Mutasi Kas Penampung */}
-                    <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                      <div className="bg-slate-50 px-3 py-2 border-b font-extrabold text-blue-950">
-                        📤 Riwayat Setor Pusat &amp; Pengeluaran Non-Gudang
-                      </div>
-                      <div className="overflow-auto max-h-80">
-                        <table className="w-full border-collapse text-[11px]">
-                          <thead className="bg-slate-800 text-white sticky top-0">
-                            <tr>
-                              <th className="p-2 text-left">Tanggal</th>
-                              <th className="p-2 text-left">Kategori</th>
-                              <th className="p-2 text-left">Cabang</th>
-                              <th className="p-2 text-left">Uraian</th>
-                              <th className="p-2 text-right">Nominal</th>
-                              <th className="p-2 text-center">Aksi</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-200">
-                            {loadingPen ? (
-                              <tr>
-                                <td colSpan={6} className="p-4 text-center text-slate-400">
-                                  Memuat mutasi penampung...
-                                </td>
-                              </tr>
-                            ) : (penData.mutasiPenampungRows || []).length === 0 ? (
-                              <tr>
-                                <td colSpan={6} className="p-4 text-center text-slate-400">
-                                  Belum ada mutasi Kas Penampung pada periode ini.
-                                </td>
-                              </tr>
-                            ) : (
-                              (penData.mutasiPenampungRows || []).map((m: any) => (
-                                <tr key={m.id} className="hover:bg-slate-50">
-                                  <td className="p-2 font-semibold">{m.tanggal}</td>
-                                  <td className="p-2">
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold ${
-                                        m.kategori === 'SETOR_PUSAT'
-                                          ? 'bg-indigo-100 text-indigo-800'
-                                          : m.jenis === 'MASUK'
-                                          ? 'bg-emerald-100 text-emerald-800'
-                                          : 'bg-amber-100 text-amber-800'
-                                      }`}
-                                    >
-                                      {m.kategori}
-                                    </span>
-                                  </td>
-                                  <td className="p-2 font-bold text-slate-700">{m.cabangTerkait}</td>
-                                  <td className="p-2">{m.uraian}</td>
-                                  <td className="p-2 text-right font-extrabold">
-                                    {fmtRp(m.nominal)}
-                                  </td>
-                                  <td className="p-2 text-center">
-                                    <button
-                                      onClick={() => hapusPenampung(m.id)}
-                                      className="text-rose-600 hover:underline font-bold"
-                                    >
-                                      Hapus
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
+            <KasPenampungTab fmtRp={fmtRp} notify={notify} />
           )}
 
           {/* ==================== 9. PENGATURAN APLIKASI & USER ==================== */}

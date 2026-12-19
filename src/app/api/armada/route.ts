@@ -1,15 +1,119 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, resolveAllowedCabang } from '@/lib/auth';
-import { formatDateID, normalizeDateISO } from '@/lib/business-rules';
+import { formatDateID, normalizeDateISO, parseNum } from '@/lib/business-rules';
+
+function addMonthsISO(baseIso: string, monthsToAdd: number): string {
+  const clean = /^\d{4}-\d{2}-\d{2}$/.test(baseIso)
+    ? baseIso
+    : new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  const [y, m, d] = clean.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + monthsToAdd, d));
+  if (dt.getUTCDate() !== d) {
+    dt.setUTCDate(0);
+  }
+  return dt.toISOString().slice(0, 10);
+}
+
+async function ensureMaintenanceTable() {
+  await db.batch(
+    [
+      `CREATE TABLE IF NOT EXISTS armada_maintenance (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        cabang TEXT NOT NULL,
+        nopol TEXT NOT NULL,
+        tanggal TEXT NOT NULL,
+        kategori TEXT NOT NULL DEFAULT 'SERVIS RUTIN',
+        uraian TEXT NOT NULL,
+        bengkel TEXT DEFAULT '',
+        odometer INTEGER DEFAULT 0,
+        nominal REAL NOT NULL DEFAULT 0,
+        sumber_dana TEXT NOT NULL DEFAULT 'KAS_GUDANG',
+        external_ref TEXT UNIQUE,
+        admin TEXT DEFAULT '',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_arm_mnt_cab_tgl ON armada_maintenance(cabang, tanggal)`,
+      `CREATE INDEX IF NOT EXISTS idx_arm_mnt_nopol ON armada_maintenance(nopol)`,
+    ],
+    'write'
+  );
+
+  const kasInfo = await db.execute(`PRAGMA table_info(kas_gudang)`);
+  const kasCols = new Set(kasInfo.rows.map((r) => String(r.name || '').toLowerCase()));
+  if (!kasCols.has('external_ref')) {
+    try {
+      await db.execute(`ALTER TABLE kas_gudang ADD COLUMN external_ref TEXT DEFAULT NULL`);
+      await db.execute(`CREATE UNIQUE INDEX IF NOT EXISTS idx_kas_external_ref ON kas_gudang(external_ref)`);
+    } catch {}
+  }
+}
 
 export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
+  const mode = String(searchParams.get('mode') || '').trim().toLowerCase();
   const cab = resolveAllowedCabang(session, searchParams.get('cabang'));
 
+  // MODE: HISTORI PERAWATAN & SPAREPART
+  if (mode === 'maintenance') {
+    await ensureMaintenanceTable();
+    const periode = String(searchParams.get('periode') || '').trim();
+    const nopol = String(searchParams.get('nopol') || '').trim().toUpperCase();
+
+    let sql = `SELECT * FROM armada_maintenance WHERE 1=1`;
+    const args: any[] = [];
+
+    if (cab !== 'ALL') {
+      sql += ` AND cabang = ?`;
+      args.push(cab);
+    }
+    if (periode && /^\d{4}-\d{2}$/.test(periode)) {
+      sql += ` AND substr(tanggal, 1, 7) = ?`;
+      args.push(periode);
+    }
+    if (nopol) {
+      sql += ` AND nopol = ?`;
+      args.push(nopol);
+    }
+
+    sql += ` ORDER BY tanggal DESC, id DESC LIMIT 500`;
+    const res = await db.execute({ sql, args });
+
+    const rows = res.rows.map((r) => ({
+      id: Number(r.id),
+      cabang: String(r.cabang),
+      nopol: String(r.nopol),
+      tanggal: formatDateID(String(r.tanggal || '')),
+      tanggalISO: String(r.tanggal || '').slice(0, 10),
+      kategori: String(r.kategori || ''),
+      uraian: String(r.uraian || ''),
+      bengkel: String(r.bengkel || ''),
+      odometer: Number(r.odometer || 0),
+      nominal: Number(r.nominal || 0),
+      sumberDana: String(r.sumber_dana || 'KAS_GUDANG'),
+      externalRef: String(r.external_ref || ''),
+      admin: String(r.admin || ''),
+    }));
+
+    const totalBiaya = rows.reduce((s, r) => s + r.nominal, 0);
+    const totalKasGudang = rows
+      .filter((r) => r.sumberDana === 'KAS_GUDANG')
+      .reduce((s, r) => s + r.nominal, 0);
+    const totalKasPenampung = rows
+      .filter((r) => r.sumberDana === 'KAS_PENAMPUNG')
+      .reduce((s, r) => s + r.nominal, 0);
+
+    return NextResponse.json({
+      ok: true,
+      rows,
+      summary: { totalBiaya, totalKasGudang, totalKasPenampung },
+    });
+  }
+
+  // MODE DEFAULT: DAFTAR UNIT ARMADA
   const sql =
     cab === 'ALL'
       ? `SELECT * FROM armada ORDER BY cabang ASC, nopol ASC`
@@ -25,19 +129,22 @@ export async function GET(req: Request) {
   };
 
   const rows = res.rows.map((r) => {
-    const kirISO = String(r.tgl_kir || '');
-    const pajakISO = String(r.tgl_pajak || '');
-    const stnkISO = String(r.tgl_stnk || '');
+    const kirISO = String(r.tgl_kir || '').slice(0, 10);
+    const pajakISO = String(r.tgl_pajak || '').slice(0, 10);
+    const stnkISO = String(r.tgl_stnk || '').slice(0, 10);
     return {
       id: Number(r.id),
       cabang: String(r.cabang),
       nopol: String(r.nopol),
       jenisKendaraan: String(r.jenis_kendaraan || ''),
       tglKir: formatDateID(kirISO),
+      tglKirISO: /^\d{4}-\d{2}-\d{2}$/.test(kirISO) ? kirISO : '',
       sisaKir: sisaHari(kirISO),
       tglPajak: formatDateID(pajakISO),
+      tglPajakISO: /^\d{4}-\d{2}-\d{2}$/.test(pajakISO) ? pajakISO : '',
       sisaPajak: sisaHari(pajakISO),
       tglStnk: formatDateID(stnkISO),
+      tglStnkISO: /^\d{4}-\d{2}-\d{2}$/.test(stnkISO) ? stnkISO : '',
       sisaStnk: sisaHari(stnkISO),
       keterangan: String(r.keterangan || ''),
     };
@@ -52,6 +159,8 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
+    const { searchParams } = new URL(req.url);
+    const mode = String(searchParams.get('mode') || body.mode || '').trim().toLowerCase();
     const cab = resolveAllowedCabang(session, body.cabang);
     const targetCab = cab === 'ALL' ? 'PURWOKERTO' : cab;
     const nopol = String(body.nopol || '').trim().toUpperCase().replace(/\s+/g, ' ');
@@ -60,6 +169,117 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: 'Nomor polisi wajib diisi.' }, { status: 400 });
     }
 
+    // MODE: SIMPAN PERAWATAN & AUTO-UPDATE JATUH TEMPO
+    if (mode === 'maintenance') {
+      await ensureMaintenanceTable();
+      const tanggal = normalizeDateISO(body.tanggal);
+      const kategori = String(body.kategori || 'SERVIS RUTIN').trim().toUpperCase();
+      const uraian = String(body.uraian || '').trim();
+      const bengkel = String(body.bengkel || '').trim();
+      const odometer = Number(body.odometer || 0);
+      const nominal = parseNum(body.nominal);
+      const sumberDana = String(body.sumberDana || 'KAS_GUDANG').trim().toUpperCase();
+      const adminName = String(session.nama || session.username || 'ADMIN').toUpperCase();
+
+      if (!tanggal || !uraian || nominal <= 0) {
+        return NextResponse.json(
+          { ok: false, error: 'Tanggal, uraian perbaikan, dan nominal (> 0) wajib diisi.' },
+          { status: 400 }
+        );
+      }
+
+      const ref = `ARM-MNT-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const uraianKas = `[ARMADA] ${nopol} • ${kategori}: ${uraian}${bengkel ? ` (${bengkel})` : ''}`;
+
+      const stmts: any[] = [
+        {
+          sql: `INSERT INTO armada_maintenance
+                (cabang, nopol, tanggal, kategori, uraian, bengkel, odometer, nominal, sumber_dana, external_ref, admin)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [targetCab, nopol, tanggal, kategori, uraian, bengkel, odometer, nominal, sumberDana, ref, adminName],
+        },
+      ];
+
+      if (sumberDana === 'KAS_GUDANG') {
+        stmts.push({
+          sql: `INSERT INTO kas_gudang (cabang, tanggal, jenis, kategori, uraian, nominal, admin, external_ref)
+                VALUES (?, ?, 'KELUAR', 'PERAWATAN ARMADA', ?, ?, ?, ?)`,
+          args: [targetCab, tanggal, uraianKas, nominal, adminName, ref],
+        });
+      } else if (sumberDana === 'KAS_PENAMPUNG') {
+        stmts.push({
+          sql: `INSERT INTO kas_penampung (cabang_terkait, tanggal, jenis, kategori, uraian, nominal, admin, external_ref, created_at)
+                VALUES (?, ?, 'KELUAR', 'PERAWATAN ARMADA', ?, ?, ?, ?, ?)`,
+          args: [
+            targetCab,
+            tanggal,
+            uraianKas,
+            nominal,
+            adminName,
+            ref,
+            new Date(Date.now() + 7 * 3600 * 1000).toISOString(),
+          ],
+        });
+      }
+
+      // Auto-update jatuh tempo KIR / Pajak Tahunan / STNK 5 Tahunan
+      let autoUpdateMsg = '';
+      if (
+        kategori === 'KIR' ||
+        kategori === 'PAJAK TAHUNAN' ||
+        kategori === 'PAJAK 5 TAHUNAN / STNK'
+      ) {
+        const armRes = await db.execute({
+          sql: `SELECT id, tgl_kir, tgl_pajak, tgl_stnk FROM armada WHERE nopol = ? LIMIT 1`,
+          args: [nopol],
+        });
+        const arm = armRes.rows[0];
+        if (arm) {
+          if (kategori === 'KIR') {
+            const base = String(arm.tgl_kir || '').slice(0, 10) || tanggal;
+            const nextKir = addMonthsISO(base, 6);
+            stmts.push({
+              sql: `UPDATE armada SET tgl_kir = ? WHERE id = ?`,
+              args: [nextKir, Number(arm.id)],
+            });
+            autoUpdateMsg = ` Jatuh tempo KIR diperbarui ke ${nextKir}.`;
+          } else if (kategori === 'PAJAK TAHUNAN') {
+            const base = String(arm.tgl_pajak || '').slice(0, 10) || tanggal;
+            const nextPajak = addMonthsISO(base, 12);
+            stmts.push({
+              sql: `UPDATE armada SET tgl_pajak = ? WHERE id = ?`,
+              args: [nextPajak, Number(arm.id)],
+            });
+            autoUpdateMsg = ` Jatuh tempo Pajak diperbarui ke ${nextPajak}.`;
+          } else if (kategori === 'PAJAK 5 TAHUNAN / STNK') {
+            const baseStnk = String(arm.tgl_stnk || '').slice(0, 10) || tanggal;
+            const basePajak = String(arm.tgl_pajak || '').slice(0, 10) || tanggal;
+            const nextStnk = addMonthsISO(baseStnk, 60);
+            const nextPajak = addMonthsISO(basePajak, 12);
+            stmts.push({
+              sql: `UPDATE armada SET tgl_stnk = ?, tgl_pajak = ? WHERE id = ?`,
+              args: [nextStnk, nextPajak, Number(arm.id)],
+            });
+            autoUpdateMsg = ` Jatuh tempo STNK diperbarui ke ${nextStnk} & Pajak ke ${nextPajak}.`;
+          }
+        }
+      }
+
+      await db.batch(stmts, 'write');
+
+      return NextResponse.json({
+        ok: true,
+        message: `Perawatan ${nopol} tersimpan${
+          sumberDana === 'KAS_GUDANG'
+            ? ' & otomatis tercatat di Kas Gudang.'
+            : sumberDana === 'KAS_PENAMPUNG'
+            ? ' & otomatis tercatat di Kas Penampung.'
+            : '.'
+        }${autoUpdateMsg}`,
+      });
+    }
+
+    // MODE DEFAULT: SIMPAN / EDIT UNIT ARMADA
     await db.execute({
       sql: `INSERT INTO armada (cabang, nopol, jenis_kendaraan, tgl_kir, tgl_pajak, tgl_stnk, keterangan)
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -84,6 +304,53 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, message: `Data armada ${nopol} tersimpan.` });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Gagal menyimpan data armada';
+    return NextResponse.json({ ok: false, error: msg }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: Request) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+
+  try {
+    const { searchParams } = new URL(req.url);
+    const mode = String(searchParams.get('mode') || '').trim().toLowerCase();
+    const id = Number(searchParams.get('id'));
+    if (!id) {
+      return NextResponse.json({ ok: false, error: 'ID tidak valid.' }, { status: 400 });
+    }
+
+    // MODE: HAPUS PERAWATAN & MUTASI KAS TERKAIT
+    if (mode === 'maintenance') {
+      await ensureMaintenanceTable();
+      const rowRes = await db.execute({
+        sql: `SELECT external_ref, sumber_dana FROM armada_maintenance WHERE id = ?`,
+        args: [id],
+      });
+      const row = rowRes.rows[0];
+      if (!row) {
+        return NextResponse.json({ ok: false, error: 'Data tidak ditemukan.' }, { status: 404 });
+      }
+
+      const ref = String(row.external_ref || '');
+      const sumber = String(row.sumber_dana || '');
+      const stmts: any[] = [{ sql: `DELETE FROM armada_maintenance WHERE id = ?`, args: [id] }];
+
+      if (ref && sumber === 'KAS_GUDANG') {
+        stmts.push({ sql: `DELETE FROM kas_gudang WHERE external_ref = ?`, args: [ref] });
+      } else if (ref && sumber === 'KAS_PENAMPUNG') {
+        stmts.push({ sql: `DELETE FROM kas_penampung WHERE external_ref = ?`, args: [ref] });
+      }
+
+      await db.batch(stmts, 'write');
+      return NextResponse.json({ ok: true, message: 'Histori perawatan & mutasi kas terkait telah dihapus.' });
+    }
+
+    // MODE DEFAULT: HAPUS UNIT ARMADA
+    await db.execute({ sql: `DELETE FROM armada WHERE id = ?`, args: [id] });
+    return NextResponse.json({ ok: true, message: 'Data armada dihapus.' });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Gagal menghapus data';
     return NextResponse.json({ ok: false, error: msg }, { status: 500 });
   }
 }

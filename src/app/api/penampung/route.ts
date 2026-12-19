@@ -21,9 +21,23 @@ async function ensurePenampungTable() {
       uraian TEXT NOT NULL,
       nominal REAL NOT NULL DEFAULT 0,
       admin TEXT DEFAULT '',
+      external_ref TEXT DEFAULT NULL,
       created_at TEXT DEFAULT ''
     )
   `);
+
+  const info = await db.execute(`PRAGMA table_info(kas_penampung)`);
+  const cols = new Set(info.rows.map((r) => String(r.name || '').toLowerCase()));
+  if (!cols.has('external_ref')) {
+    try {
+      await db.execute(`ALTER TABLE kas_penampung ADD COLUMN external_ref TEXT DEFAULT NULL`);
+    } catch {}
+  }
+  try {
+    await db.execute(
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_penampung_external_ref ON kas_penampung(external_ref)`
+    );
+  } catch {}
 }
 
 async function getBarangKirimCols() {
@@ -37,6 +51,13 @@ async function getBarangKirimCols() {
   } catch {
     return null;
   }
+}
+
+function addDaysISO(iso: string, days: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
 }
 
 export async function GET(req: Request) {
@@ -60,7 +81,7 @@ export async function GET(req: Request) {
     args: [bulan],
   });
 
-  // 2. Mutasi Kas Penampung (MASUK_LAIN, SETOR_PUSAT, PENGELUARAN_NON_GUDANG)
+  // 2. Mutasi Kas Penampung (MASUK_LAIN, SETOR_PUSAT, SETOR_TUNAI_BANK, PENGELUARAN_NON_GUDANG)
   const penampungRes = await db.execute({
     sql: `SELECT * FROM kas_penampung
           WHERE substr(tanggal, 1, 7) = ?
@@ -131,7 +152,9 @@ export async function GET(req: Request) {
   // Hitung mutasi kas penampung
   let totalMasukLainPenampung = 0;
   let totalSetorPusat = 0;
+  let totalSetorBank = 0;
   let totalKeluarNonGudang = 0;
+  const setorPusatByTgl: Record<string, number> = {};
 
   const mutasiPenampungRows = penampungRes.rows.map((r) => {
     const tgl = String(r.tanggal || '').slice(0, 10);
@@ -139,10 +162,13 @@ export async function GET(req: Request) {
     const kat = String(r.kategori || '').toUpperCase();
     const nom = Number(r.nominal || 0);
 
-    if (jenis === 'MASUK') {
+    if (kat === 'SETOR_TUNAI_BANK') {
+      totalSetorBank += nom;
+    } else if (jenis === 'MASUK') {
       totalMasukLainPenampung += nom;
     } else if (kat === 'SETOR_PUSAT') {
       totalSetorPusat += nom;
+      setorPusatByTgl[tgl] = (setorPusatByTgl[tgl] || 0) + nom;
     } else {
       totalKeluarNonGudang += nom;
     }
@@ -157,14 +183,48 @@ export async function GET(req: Request) {
       uraian: String(r.uraian || ''),
       nominal: nom,
       admin: String(r.admin || ''),
+      externalRef: String(r.external_ref || ''),
     };
   });
 
-  // Hitung kewajiban setor riil & estimasi jatuh tempo s/d hari ini (H+4)
+  // Pengelompokan kewajiban per (TANGGAL JATUH TEMPO H+4 + CABANG)
   let totalKewajibanBulanIni = 0;
   let estimasiJatuhTempoSampaiHariIni = 0;
+  const kewajibanByDueCab: Record<
+    string,
+    {
+      key: string;
+      tglJatuhTempoISO: string;
+      tglTransaksiISO: string;
+      cabang: string;
+      kewajiban: number;
+    }
+  > = {};
+
+  const pushKewajiban = (cabangName: string, tglTrx: string, nominal: number) => {
+    const cab = (cabangName || 'LAINNYA').trim().toUpperCase();
+    totalKewajibanBulanIni += nominal;
+    if (hitungLeadTimeHari(tglTrx, todayWib) >= 4) {
+      estimasiJatuhTempoSampaiHariIni += nominal;
+    }
+    const dueISO = addDaysISO(tglTrx, 4);
+    if (dueISO.startsWith(bulan)) {
+      const key = `${dueISO}__${cab}`;
+      if (!kewajibanByDueCab[key]) {
+        kewajibanByDueCab[key] = {
+          key,
+          tglJatuhTempoISO: dueISO,
+          tglTransaksiISO: tglTrx,
+          cabang: cab,
+          kewajiban: 0,
+        };
+      }
+      kewajibanByDueCab[key].kewajiban += nominal;
+    }
+  };
 
   for (const r of distRes.rows) {
+    const cab = String(r.cabang || '').trim().toUpperCase();
     const tglKirim = String(r.tanggal || '').slice(0, 10);
     const tglMasuk = String(r.tgl_masuk || '');
     const kg = Number(r.kg || 0);
@@ -172,32 +232,61 @@ export async function GET(req: Request) {
     const tujuan = Number(r.tujuan_nom || r.m_tujuan || 0);
     const lt = tglMasuk ? hitungLeadTimeHari(tglMasuk, tglKirim) : 1;
     const feeT = tglMasuk ? hitungFeeBarangTerima(kg, m3, lt, String(r.no_resi || '')) : 0;
-    const kewajiban = tujuan - feeT;
-
-    totalKewajibanBulanIni += kewajiban;
-    if (hitungLeadTimeHari(tglKirim, todayWib) >= 4) {
-      estimasiJatuhTempoSampaiHariIni += kewajiban;
-    }
+    pushKewajiban(cab, tglKirim, tujuan - feeT);
   }
 
   for (const r of krmRows) {
+    const cab = String(r.cabang || '').trim().toUpperCase();
     const tgl = String(r.tanggal || '').slice(0, 10);
     const kg = Number(r.kg || 0);
     const m3 = Number(r.m3 || 0);
     const tunai = Number(r.tunai || 0);
     const feeK = hitungFeeBarangKirim(kg, m3);
-    const kewajiban = tunai - feeK;
+    pushKewajiban(cab, tgl, tunai - feeK);
+  }
 
-    totalKewajibanBulanIni += kewajiban;
-    if (hitungLeadTimeHari(tgl, todayWib) >= 4) {
-      estimasiJatuhTempoSampaiHariIni += kewajiban;
+  // Hitung setoran pusat yang sudah masuk per (TANGGAL + CABANG)
+  const setorPusatByTglCab: Record<string, number> = {};
+  for (const m of mutasiPenampungRows) {
+    if (m.kategori === 'SETOR_PUSAT') {
+      const key = `${m.tanggalISO}__${m.cabangTerkait || 'ALL'}`;
+      setorPusatByTglCab[key] = (setorPusatByTglCab[key] || 0) + m.nominal;
     }
   }
 
+  const allKeys = Array.from(
+    new Set([...Object.keys(kewajibanByDueCab), ...Object.keys(setorPusatByTglCab)])
+  ).sort();
+
+  const jadwalSetorPusatPerTanggal = allKeys.map((key) => {
+    const [dueISO, cab] = key.split('__');
+    const item = kewajibanByDueCab[key];
+    const kewajiban = Math.round(item?.kewajiban || 0);
+    const sudahSetor = Math.round(setorPusatByTglCab[key] || 0);
+    return {
+      key,
+      tglJatuhTempoISO: dueISO,
+      tglJatuhTempo: formatDateID(dueISO),
+      tglTransaksi: item?.tglTransaksiISO ? formatDateID(item.tglTransaksiISO) : '-',
+      cabang: cab || '-',
+      kewajiban,
+      sudahSetor,
+      sisa: Math.max(0, kewajiban - sudahSetor),
+      isLewat: dueISO <= todayWib,
+    };
+  });
+
+  // Perhitungan Saldo Cash, Saldo Rekening & Total Saldo
   const totalDanaMasukPenampung =
     totalSetorCashCabang + totalSetorTransferCabang + totalMasukLainPenampung;
-  const saldoRiilPenampung =
-    totalDanaMasukPenampung - totalSetorPusat - totalKeluarNonGudang;
+  const saldoCash = totalSetorCashCabang - totalSetorBank;
+  const saldoRekening =
+    totalSetorTransferCabang +
+    totalMasukLainPenampung +
+    totalSetorBank -
+    totalSetorPusat -
+    totalKeluarNonGudang;
+  const totalSaldo = saldoCash + saldoRekening;
   const sisaKewajibanJatuhTempoH4 = Math.max(
     0,
     estimasiJatuhTempoSampaiHariIni - totalSetorPusat
@@ -211,17 +300,22 @@ export async function GET(req: Request) {
       totalSetorTransferCabang,
       totalMasukLainPenampung,
       totalDanaMasukPenampung,
+      totalSetorBank,
       totalSetorPusat,
       totalKeluarNonGudang,
-      saldoRiilPenampung,
+      saldoCash,
+      saldoRekening,
+      totalSaldo,
+      saldoRiilPenampung: totalSaldo,
       totalKewajibanBulanIni,
       estimasiJatuhTempoSampaiHariIni,
       sisaKewajibanJatuhTempoH4,
-      selisihLikuiditasH4: saldoRiilPenampung - sisaKewajibanJatuhTempoH4,
+      selisihLikuiditasH4: totalSaldo - sisaKewajibanJatuhTempoH4,
     },
     rekapPerCabang: Object.values(cabangSetorMap),
     setoranCabangRows,
     mutasiPenampungRows,
+    jadwalSetorPusatPerTanggal,
   });
 }
 
@@ -261,6 +355,8 @@ export async function POST(req: Request) {
       message:
         kategori === 'SETOR_PUSAT'
           ? 'Setoran ke Pusat (Transfer) berhasil dicatat.'
+          : kategori === 'SETOR_TUNAI_BANK'
+          ? 'Setor Tunai ke Bank berhasil dicatat.'
           : 'Mutasi Kas Penampung berhasil disimpan.',
     });
   } catch (err: unknown) {
