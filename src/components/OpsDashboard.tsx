@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CABANG_LIST } from '@/lib/db';
 import { UserSession } from '@/lib/auth';
 import { parseNum } from '@/lib/business-rules';
+import DashboardTab from './tabs/DashboardTab';
 import KasPenampungTab from './tabs/KasPenampungTab';
 import ArmadaTab from './tabs/ArmadaTab';
 import KasGudangTab from './tabs/KasGudangTab';
@@ -12,6 +13,9 @@ import HrTab from './tabs/HrTab';
 import LaporanTab from './tabs/LaporanTab';
 import TerimaTab from './tabs/TerimaTab';
 import DistribusiTab from './tabs/DistribusiTab';
+import KirimTab from './tabs/KirimTab';
+import TagihanTab from './tabs/TagihanTab';
+import PengaturanTab from './tabs/PengaturanTab';
 
 type MenuKey =
   | 'dashboard'
@@ -49,12 +53,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   };
 
   // ================= 0. DASHBOARD UTAMA =================
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [dashKpi, setDashKpi] = useState<any>({});
-  const [loadingDash, setLoadingDash] = useState(false);
-  const [dashLtMode, setDashLtMode] = useState<'TODAY' | 'MONTH' | 'RANGE'>('MONTH');
-  const [dashLtStart, setDashLtStart] = useState(() => todayWibISO());
-  const [dashLtEnd, setDashLtEnd] = useState(() => todayWibISO());
+  
  
   // ================= 2. DISTRIBUSI & SETORAN =================
   
@@ -75,72 +74,18 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   const [agKet, setAgKet] = useState('');
 
   // ================= 3. BARANG KIRIM =================
-  const [kirimRows, setKirimRows] = useState<any[]>([]);
-  const [kirimSummary, setKirimSummary] = useState<any>({
-    totalResi: 0,
-    totalColy: 0,
-    totalKg: 0,
-    totalM3: 0,
-    totalTunaiLunas: 0,
-    totalTunaiTagihan: 0,
-    totalTunaiTransfer: 0,
-    totalTujuan: 0,
-    totalVa: 0,
-  });
-  const [loadingKirim, setLoadingKirim] = useState(false);
-  const [openPasteKirim, setOpenPasteKirim] = useState(false);
-  const [rawPasteKirim, setRawPasteKirim] = useState('');
-  const [kirimOverrides, setKirimOverrides] = useState<
-    Record<number, { bayar?: string; ket?: string }>
-  >({});
+  
   const [editKirimItem, setEditKirimItem] = useState<any | null>(null);
+  const [kirimReloadTrigger, setKirimReloadTrigger] = useState(0);
 
   // ================= 4. TAGIHAN / PIUTANG =================
-  const [tagihanData, setTagihanData] = useState<{
-    summary: {
-      tagihanDistribusiBelumLunas: number;
-      tagihanKirimBelumLunas: number;
-      totalTagihanBelumLunas: number;
-      totalSudahLunas: number;
-    };
-    distribusiRows: any[];
-    kirimRows: any[];
-  }>({
-    summary: {
-      tagihanDistribusiBelumLunas: 0,
-      tagihanKirimBelumLunas: 0,
-      totalTagihanBelumLunas: 0,
-      totalSudahLunas: 0,
-    },
-    distribusiRows: [],
-    kirimRows: [],
-  });
-  const [loadingTagihan, setLoadingTagihan] = useState(false);
-  const [tagihanSubTab, setTagihanSubTab] = useState<'DISTRIBUSI' | 'KIRIM'>('DISTRIBUSI');
-  const [filterStatusTagihan, setFilterStatusTagihan] = useState('ALL');
-  const [searchTagihan, setSearchTagihan] = useState('');
+  
   const [modalLunasItem, setModalLunasItem] = useState<any | null>(null);
+  const [tagihanReloadTrigger, setTagihanReloadTrigger] = useState(0);
   const [lunasTgl, setLunasTgl] = useState(() => new Date().toISOString().slice(0, 10));
   const [lunasNominal, setLunasNominal] = useState('');
   const [lunasMetode, setLunasMetode] = useState('TRANSFER');
   const [lunasKet, setLunasKet] = useState('');
-
-  const loadTagihan = useCallback(async () => {
-    setLoadingTagihan(true);
-    try {
-      const res = await fetch(`/api/tagihan?cabang=${encodeURIComponent(activeCabang)}`);
-      const data = await res.json();
-      if (data.ok) {
-        setTagihanData({
-          summary: data.summary,
-          distribusiRows: data.distribusiRows || [],
-          kirimRows: data.kirimRows || [],
-        });
-      }
-    } finally {
-      setLoadingTagihan(false);
-    }
-  }, [activeCabang]);
 
   // ================= 5. KAS GUDANG =================  
   const [saldoAktualCashInput, setSaldoAktualCashInput] = useState('');
@@ -152,79 +97,12 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [newUsername, setNewUsername] = useState('');
   const [newNama, setNewNama] = useState('');
-  const [newRole, setNewRole] = useState<'CABANG' | 'PUSAT'>('CABANG');
+  const [newRole, setNewRole] = useState<'PUSAT' | 'ADMIN_CABANG' | 'STAF_CABANG'>('ADMIN_CABANG');
   const [newUserCabang, setNewUserCabang] = useState('PURWOKERTO');
-  const [newUserPass, setNewUserPass] = useState('baraka123');
+  const [newUserPass, setNewUserPass] = useState('Baraka2026');
   const [myNewPass, setMyNewPass] = useState('');
   
   // ================= LOADERS =================
-  const loadDashboard = async () => {
-    setLoadingDash(true);
-    try {
-      const params = new URLSearchParams({
-        cabang: activeCabang,
-        ltMode: dashLtMode,
-        ltStart: dashLtStart,
-        ltEnd: dashLtEnd,
-      });
-      const res = await fetch(`/api/dashboard?${params.toString()}`);
-      const json = await res.json();
-      if (json.ok) {
-        setDashKpi({ ...json.kpi, todayISO: json.todayISO, bulanISO: json.bulanISO });
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoadingDash(false);
-    }
-  };
-
-  useEffect(() => {
-    if (activeMenu === 'dashboard') loadDashboard();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dashLtMode, dashLtStart, dashLtEnd]);
-  
-
-  // State Filter & Paginasi Barang Kirim
-  const [kirimStartDate, setKirimStartDate] = useState('');
-  const [kirimEndDate, setKirimEndDate] = useState('');
-  const [kirimSearch, setKirimSearch] = useState('');
-  const [kirimPage, setKirimPage] = useState(1);
-  const [kirimPageSize, setKirimPageSize] = useState(50);
-  const [kirimPagination, setKirimPagination] = useState({
-    page: 1,
-    pageSize: 50,
-    totalRows: 0,
-    totalPages: 1,
-  });
-  
-  const loadKirim = useCallback(async () => {
-    setLoadingKirim(true);
-    try {
-      const params = new URLSearchParams({
-        cabang: activeCabang,
-        page: String(kirimPage),
-        pageSize: String(kirimPageSize),
-      });
-      if (kirimStartDate) params.set('startDate', kirimStartDate);
-      if (kirimEndDate) params.set('endDate', kirimEndDate);
-      if (kirimSearch.trim()) params.set('q', kirimSearch.trim());
-
-      const res = await fetch(`/api/barang-kirim?${params.toString()}`);
-      const text = await res.text();
-      const data = text ? JSON.parse(text) : {};
-      if (res.ok && data.ok) {
-        setKirimRows(data.rows || []);
-        if (data.summary) setKirimSummary(data.summary);
-        if (data.pagination) setKirimPagination(data.pagination);
-      }
-    } catch (err) {
-      console.error('loadKirim error:', err);
-    } finally {
-      setLoadingKirim(false);
-    }
-  }, [activeCabang, kirimStartDate, kirimEndDate, kirimSearch, kirimPage, kirimPageSize]);   
-
   const loadUsers = useCallback(async () => {
     setLoadingUsers(true);
     try {
@@ -235,23 +113,6 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
       setLoadingUsers(false);
     }
   }, []);
-
-  useEffect(() => {
-    if (activeMenu === 'dashboard') loadDashboard();    
-    else if (activeMenu === 'kirim') loadKirim();
-    else if (activeMenu === 'tagihan') loadTagihan();    
-    else if (activeMenu === 'pengaturan') loadUsers();    
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeMenu, activeCabang]);  
-
-  // Trigger otomatis saat filter tanggal, pencarian, atau halaman Barang Kirim berubah
-  useEffect(() => {
-    if (activeMenu !== 'kirim') return;
-    const timer = setTimeout(() => {
-      loadKirim();
-    }, kirimSearch ? 300 : 0);
-    return () => clearTimeout(timer);
-  }, [activeMenu, activeCabang, kirimStartDate, kirimEndDate, kirimSearch, kirimPage, kirimPageSize, loadKirim]);
 
   const CabangSelectorCompact = (
     <div className="flex items-center gap-1.5 bg-sky-50 border border-sky-200 px-2 py-1 rounded-lg">
@@ -341,89 +202,8 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
       notify(data.error || 'Gagal memperbarui resi', 'err');
     }
   }
-    
-  const parsedKirim = useMemo(() => {
-    const existingKirimResis = new Set(kirimRows.map((r) => String(r.resi || '').toUpperCase()));
-    const seenInPaste = new Set<string>();
-    const validMethods = ['LUNAS', 'TAGIHAN', 'TRANSFER'];
-
-    return rawPasteKirim
-      .split(/\r?\n/)
-      .map((l) => l.replace(/\r$/, ''))
-      .filter((l) => l.trim().length > 0)
-      .map((line, idx) => {
-        const c = line.split('\t').map((x) => x.trim());
-        const ov = kirimOverrides[idx] || {};
-
-        const tglBrg = c[0] || '';                                         // Col 1: TGL Barang
-        const tglBrkt = c[1] || tglBrg;                                    // Col 2: TGL Berangkat
-        const pengirim = (c[2] || '').toUpperCase();                       // Col 3: Pengirim
-        const resi = (c[3] || '').toUpperCase();                           // Col 4: No. RESI
-        const penerima = (c[4] || '').toUpperCase();                       // Col 5: Penerima
-        const tujuan = (c[5] || '').toUpperCase().replace(/^\d{3}/, '');   // Col 6: Tujuan (hapus kode 3 digit depan)
-        const partai = c[6] || '0';                                        // Col 7: Partai (Coly)
-        const kg = c[7] || '0';                                            // Col 8: Berat Kg
-        const m3 = c[8] || '0';                                            // Col 9: Berat M3
-        const tunai = c[9] || '0';                                         // Col 10: Tunai
-        const tujuanNom = c[10] || '0';                                    // Col 11: Tujuan (COD)
-        const va = c[11] || '0';                                           // Col 12: VA
-        const bayar = (ov.bayar !== undefined ? ov.bayar : (c[12] || '')).toUpperCase(); // Col 13: Bayar
-        const ket = ov.ket !== undefined ? ov.ket : (c[13] || '');                       // Col 14: Keterangan
-
-        const numPartai = parseNum(partai);
-        const numKg = Number(String(kg).replace(/\./g, '').replace(',', '.')) || 0;
-        const numM3 = Number(String(m3).replace(/\./g, '').replace(',', '.')) || 0;
-        const numTunai = parseNum(tunai);
-        const numTujuan = parseNum(tujuanNom);
-        const numVa = parseNum(va);
-
-        const errors: string[] = [];
-        if (!tglBrg) errors.push('Tgl Barang kosong');
-        if (!resi) errors.push('No. Resi kosong');
-        if (!pengirim) errors.push('Pengirim kosong');
-        if (!penerima) errors.push('Penerima kosong');
-        if (!tujuan) errors.push('Tujuan kosong');
-        if (numPartai <= 0) errors.push('Partai kosong');
-        if (numKg <= 0 && numM3 <= 0) errors.push('Kg/M3 kosong');
-        if (numTunai <= 0 && numTujuan <= 0 && numVa <= 0) {
-          errors.push('Tunai/Tujuan/VA kosong');
-        }
-        // Aturan wajib: jika Tunai > 0, kolom Bayar WAJIB LUNAS / TAGIHAN / TRANSFER
-        if (numTunai > 0 && !validMethods.includes(bayar)) {
-          errors.push('Tunai wajib pilih Bayar (LUNAS/TAGIHAN/TRANSFER)');
-        }
-        if (resi) {
-          if (existingKirimResis.has(resi)) errors.push('Resi sudah ada');
-          else if (seenInPaste.has(resi)) errors.push('Dobel di Paste');
-          seenInPaste.add(resi);
-        }
-
-        return {
-          rowNum: idx + 1,
-          tglBrg,
-          tglBrkt,
-          pengirim,
-          resi,
-          penerima,
-          tujuan,
-          partai,
-          kg,
-          m3,
-          tunai,
-          tujuanNom,
-          va,
-          numTunai,
-          bayar,
-          ket,
-          isValid: errors.length === 0,
-          errorMsg: errors.join(', '),
-        };
-      });
-  }, [rawPasteKirim, kirimRows, kirimOverrides]);
 
   // ================= SUBMIT HANDLERS =================
-
-  
   async function submitLoscheckAndDistribusi(e: React.FormEvent) {
     e.preventDefault();
     if (!pendingDistPayload) return;
@@ -525,39 +305,10 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
     }
   }
 
-  async function simpanKirim() {
-    if (parsedKirim.length === 0) return notify('Tempel data barang kirim terlebih dahulu.', 'err');
-    if (parsedKirim.some((p) => !p.isValid)) {
-      return notify('Masih ada baris yang belum valid atau dobel. Perbaiki dulu di tabel preview.', 'err');
-    }
-    setLoadingKirim(true);
-    try {
-      const res = await fetch('/api/barang-kirim', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cabang: activeCabang, items: parsedKirim }),
-      });
-      const data = await res.json();
-      if (data.ok) {
-        notify(data.message || `Berhasil menyimpan ${data.inserted || parsedKirim.length} resi Barang Kirim.`);
-        setRawPasteKirim('');
-        setKirimOverrides({});
-        setOpenPasteKirim(false);
-        loadKirim();
-      } else {
-        notify(data.error || 'Gagal menyimpan barang kirim', 'err');
-      }
-    } catch {
-      notify('Terjadi kesalahan jaringan saat menyimpan barang kirim.', 'err');
-    } finally {
-      setLoadingKirim(false);
-    }
-  }
-
   async function simpanEditKirim(e: React.FormEvent) {
     e.preventDefault();
     if (!editKirimItem) return;
-    setLoadingKirim(true);
+    setKirimReloadTrigger((n) => n + 1);
     try {
       const res = await fetch('/api/barang-kirim', {
         method: 'PUT',
@@ -568,14 +319,14 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
       if (data.ok) {
         notify(`Resi ${editKirimItem.resi} berhasil diperbarui.`);
         setEditKirimItem(null);
-        loadKirim();
+        setKirimReloadTrigger((n) => n + 1);
       } else {
         notify(data.error || 'Gagal mengedit barang kirim', 'err');
       }
     } catch {
       notify('Terjadi kesalahan jaringan saat mengedit barang kirim.', 'err');
     } finally {
-      setLoadingKirim(false);
+      setKirimReloadTrigger((n) => n + 1);
     }
   }
 
@@ -601,41 +352,47 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
     if (data.ok) {
       notify(data.message);
       setModalLunasItem(null);
-      loadTagihan();
+      setTagihanReloadTrigger((n) => n + 1);
     } else {
       notify(data.error || 'Gagal melunasi tagihan', 'err');
     }
-  }
-
-  const filteredTagihanDistribusi = useMemo(() => {
-    const q = searchTagihan.trim().toLowerCase();
-    return tagihanData.distribusiRows.filter((r) => {
-      if (filterStatusTagihan !== 'ALL' && r.status !== filterStatusTagihan) return false;
-      if (q) {
-        const hay = `${r.resi} ${r.customer} ${r.sopir}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [tagihanData.distribusiRows, filterStatusTagihan, searchTagihan]);
-
-  const filteredTagihanKirim = useMemo(() => {
-    const q = searchTagihan.trim().toLowerCase();
-    return tagihanData.kirimRows.filter((r) => {
-      if (filterStatusTagihan !== 'ALL' && r.status !== filterStatusTagihan) return false;
-      if (q) {
-        const hay = `${r.resi} ${r.customer} ${r.penerima} ${r.tujuan}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [tagihanData.kirimRows, filterStatusTagihan, searchTagihan]);  
+  }  
   
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
     router.push('/login');
     router.refresh();
   }
+
+  // Auto Logout jika tidak ada aktivitas selama 10 menit
+  useEffect(() => {
+    const IDLE_LIMIT_MS = 10 * 60 * 1000; // 10 menit
+    const WARN_BEFORE_MS = 60 * 1000; // peringatan 1 menit sebelum logout
+    let logoutTimer: ReturnType<typeof setTimeout>;
+    let warnTimer: ReturnType<typeof setTimeout>;
+
+    const resetTimers = () => {
+      clearTimeout(logoutTimer);
+      clearTimeout(warnTimer);
+      warnTimer = setTimeout(() => {
+        notify('Sesi Anda akan berakhir dalam 1 menit karena tidak ada aktivitas.', 'err');
+      }, IDLE_LIMIT_MS - WARN_BEFORE_MS);
+      logoutTimer = setTimeout(() => {
+        handleLogout();
+      }, IDLE_LIMIT_MS);
+    };
+
+    const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((ev) => window.addEventListener(ev, resetTimers, { passive: true }));
+    resetTimers();
+
+    return () => {
+      clearTimeout(logoutTimer);
+      clearTimeout(warnTimer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimers));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function handleTambahUser(e: React.FormEvent) {
     e.preventDefault();
@@ -881,472 +638,15 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
 
         {/* ISI HALAMAN SESUAI MENU SIDEBAR */}
         <main className="p-2.5 space-y-2.5 flex-1 flex flex-col min-h-0">
-          {/* ==================== 0. DASHBOARD UTAMA (PAPAN INFORMASI OPERASIONAL) ==================== */}
-          {activeMenu === 'dashboard' && (() => {
-            const jamSekarang = new Date(Date.now() + 7 * 3600 * 1000).getUTCHours();
-            const sapaanWaktu =
-              jamSekarang < 11
-                ? 'Selamat Pagi'
-                : jamSekarang < 15
-                ? 'Selamat Siang'
-                : jamSekarang < 18
-                ? 'Selamat Sore'
-                : 'Selamat Malam';
-
-            const tmHariIni = dashKpi?.terimaHariIni || {
-              resi: 0,
-              coly: 0,
-              kg: 0,
-              m3: 0,
-              resiBulan: 0,
-            };
-            const distHariIni = dashKpi?.distribusiHariIni || {
-              resi: 0,
-              coly: 0,
-              kg: 0,
-              m3: 0,
-              onTimeResi: 0,
-              slaPersen: 0,
-            };
-            const ltData = dashKpi?.leadTime || {
-              periodLabel: dashKpi?.bulanISO || todayWibISO().slice(0, 7),
-              totalTerkirimBulan: 0,
-              slaPersen: 0,
-              avgLeadTime: 0,
-              buckets: [],
-            };
-
-            const w2 = Number(dashKpi?.waiting2Hari || 0);
-            const w3 = Number(dashKpi?.waiting3Hari || 0);
-            const w4 = Number(dashKpi?.waiting4PlusHari || 0);
-
-            const chartPalette = [
-              { hex: '#059669', dot: 'bg-emerald-600' },
-              { hex: '#0284c7', dot: 'bg-sky-600' },
-              { hex: '#d97706', dot: 'bg-amber-600' },
-              { hex: '#ea580c', dot: 'bg-orange-600' },
-              { hex: '#e11d48', dot: 'bg-rose-600' },
-            ];
-
-            const buckets: any[] = ltData.buckets || [];
-            const totalLtResi = buckets.reduce((acc, b) => acc + Number(b.resi || 0), 0);
-            const radius = 54;
-            const circumference = 2 * Math.PI * radius;
-            let cumulativePercent = 0;
-
-            const donutSegments = buckets.map((b, i) => {
-              const val = Number(b.resi || 0);
-              const pct = totalLtResi > 0 ? val / totalLtResi : 0;
-              const strokeDasharray = `${pct * circumference} ${circumference}`;
-              const strokeDashoffset = -cumulativePercent * circumference;
-              cumulativePercent += pct;
-              return {
-                ...b,
-                pct,
-                color: chartPalette[i % chartPalette.length],
-                strokeDasharray,
-                strokeDashoffset,
-              };
-            });
-
-            const tickerItems = [
-              `👋 Selamat bertugas ${user.nama}! Pantau terus arus barang masuk dan jadwal distribusi harian.`,
-              w3 > 0
-                ? `🚨 PENGUMUMAN: Terdapat ${w3} resi umur 3 hari di Waiting List — WAJIB DIKIRIM HARI INI!`
-                : `✅ STATUS AMAN: Tidak ada resi umur 3 hari yang tertahan di gudang.`,
-              w4 > 0
-                ? `⚠️ PERHATIAN: ${w4} resi umur ≥ 4 hari di Waiting List perlu segera diprioritaskan pengirimannya.`
-                : `🎯 TARGET SLA: Pertahankan ketepatan pengiriman maksimal H+2 s/d H+3 demi kepuasan pelanggan.`,
-              `📦 Hari ini tercatat ${tmHariIni.resi} resi masuk gudang & ${distHariIni.resi} resi sudah terdistribusi.`,
-            ];
-
-            return (
-              <div className="bg-slate-100 rounded-2xl border border-slate-300 shadow-sm overflow-hidden flex-1 flex flex-col min-h-0">
-                {/* 1. HEADER PAPAN INFORMASI & SAPAAN */}
-                <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-4 border-b border-slate-700">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2 text-[10px]">
-                      <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black uppercase tracking-wider shadow-xs">
-                        BARAKA EXPRESS • {activeCabang === 'ALL' ? 'PUSAT (SEMUA CABANG)' : `CABANG ${activeCabang}`}
-                      </span>
-                      <span className="text-sky-200 font-semibold">
-                        {dashKpi?.todayISO || todayWibISO()} • Periode {dashKpi?.bulanISO || todayWibISO().slice(0, 7)}
-                      </span>
-                    </div>
-                    <h2 className="text-lg sm:text-xl font-extrabold tracking-tight mt-0.5 text-white">
-                      {sapaanWaktu}, <span className="text-amber-300">{user.nama}</span>!
-                    </h2>
-                    <p className="text-[11px] text-slate-300">
-                      Papan Informasi Operasional — Waiting List Gudang, Barang Masuk Hari Ini &amp; Performa Distribusi.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="bg-white/95 text-slate-900 rounded-lg px-1 py-0.5 shadow-xs">
-                      {CabangSelectorCompact}
-                    </div>
-                    <button
-                      onClick={loadDashboard}
-                      title="Muat ulang data papan informasi"
-                      className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold border border-white/25 transition cursor-pointer"
-                    >
-                      {loadingDash ? 'Memperbarui...' : '↻ Perbarui'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2. TICKER PENGUMUMAN BERJALAN */}
-                <div className="bg-slate-900 text-amber-200 px-4 py-1.5 flex items-center gap-3 border-b border-slate-700 text-[11px]">
-                  <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[10px] tracking-wider shrink-0">
-                    PENGUMUMAN
-                  </span>
-                  <div className="overflow-hidden whitespace-nowrap flex-1">
-                    <div className="animate-baraka-marquee font-semibold">
-                      <div className="flex items-center gap-10 pr-10">
-                        {tickerItems.map((msg, idx) => (
-                          <span key={`a-${idx}`}>{msg}</span>
-                        ))}
-                      </div>
-                      <div className="flex items-center gap-10 pr-10" aria-hidden="true">
-                        {tickerItems.map((msg, idx) => (
-                          <span key={`b-${idx}`}>{msg}</span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. RINGKASAN OPERASIONAL 3 KOLOM: WAITING LIST | BARANG MASUK HARI INI | DISTRIBUSI HARI INI */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 bg-white border-b border-slate-300 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-                  {/* KOLOM 1: WAITING LIST BARANG TERIMA */}
-                  <div className="p-4 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide">
-                          ⏳ Waiting List Barang Terima
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
-                          Stok Gudang
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex items-baseline gap-2">
-                        <span className="text-2xl font-black text-slate-900 tabular-nums">
-                          {Number(dashKpi?.waitingResi || 0).toLocaleString('id-ID')}
-                        </span>
-                        <span className="text-xs font-bold text-slate-600">
-                          Resi ({Number(dashKpi?.waitingColy || 0).toLocaleString('id-ID')} Coly)
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Muatan: <strong>{Number(dashKpi?.waitingKg || 0).toLocaleString('id-ID')} Kg</strong> •{' '}
-                        <strong>{Number(dashKpi?.waitingM3 || 0).toLocaleString('id-ID')} M3</strong>
-                      </p>
-                    </div>
-
-                    <div className="mt-3 pt-2.5 border-t border-slate-100 space-y-1 text-[11px]">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-600 font-semibold">Umur 2 Hari</span>
-                        <span className="font-bold text-sky-700">{w2} Resi</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-700 font-bold flex items-center gap-1.5">
-                          Umur 3 Hari
-                          <span className="px-1.5 py-0.2 rounded bg-amber-500 text-white text-[9px] font-black">
-                            WAJIB DIKIRIM
-                          </span>
-                        </span>
-                        <span className="font-black text-amber-700">{w3} Resi</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-rose-700 font-bold">Umur ≥ 4 Hari</span>
-                        <span className="font-black text-rose-600">{w4} Resi</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* KOLOM 2: BARANG MASUK (TERIMA) HARI INI */}
-                  <div className="p-4 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide">
-                          📥 Barang Masuk (Terima) Hari Ini
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                          {dashKpi?.todayISO || todayWibISO()}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex items-baseline gap-2">
-                        <span className="text-2xl font-black text-emerald-800 tabular-nums">
-                          {Number(tmHariIni.resi || 0).toLocaleString('id-ID')}
-                        </span>
-                        <span className="text-xs font-bold text-slate-600">
-                          Resi ({Number(tmHariIni.coly || 0).toLocaleString('id-ID')} Coly)
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Total barang tiba di gudang hari ini
-                      </p>
-                    </div>
-
-                    <div className="mt-3 pt-2.5 border-t border-slate-100 space-y-1 text-[11px]">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-600">Total Berat Masuk</span>
-                        <span className="font-bold text-slate-800">
-                          {Number(tmHariIni.kg || 0).toLocaleString('id-ID')} Kg
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-600">Total Kubikasi Masuk</span>
-                        <span className="font-bold text-slate-800">
-                          {Number(tmHariIni.m3 || 0).toLocaleString('id-ID')} M3
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-600 font-semibold">Akumulasi Masuk Bulan Ini</span>
-                        <span className="font-black text-emerald-700">
-                          {Number(tmHariIni.resiBulan || 0).toLocaleString('id-ID')} Resi
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* KOLOM 3: PERFORMA DISTRIBUSI HARI INI */}
-                  <div className="p-4 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide">
-                          🚚 Performa Distribusi Hari Ini
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">
-                          SLA Hari Ini: {distHariIni.slaPersen}%
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex items-baseline gap-2">
-                        <span className="text-2xl font-black text-sky-800 tabular-nums">
-                          {Number(distHariIni.resi || 0).toLocaleString('id-ID')}
-                        </span>
-                        <span className="text-xs font-bold text-slate-600">
-                          Resi Terkirim ({Number(distHariIni.coly || 0).toLocaleString('id-ID')} Coly)
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Realisasi pengantaran &amp; ambil gudang hari ini
-                      </p>
-                    </div>
-
-                    <div className="mt-3 pt-2.5 border-t border-slate-100 space-y-1 text-[11px]">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-600">Total Berat Terkirim</span>
-                        <span className="font-bold text-slate-800">
-                          {Number(distHariIni.kg || 0).toLocaleString('id-ID')} Kg
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-600">Total Kubikasi Terkirim</span>
-                        <span className="font-bold text-slate-800">
-                          {Number(distHariIni.m3 || 0).toLocaleString('id-ID')} M3
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-600 font-semibold">Tepat Waktu (≤ H+3)</span>
-                        <span className="font-black text-sky-700">
-                          {Number(distHariIni.onTimeResi || 0).toLocaleString('id-ID')} /{' '}
-                          {Number(distHariIni.resi || 0).toLocaleString('id-ID')} Resi
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 4. PERFORMA LEAD TIME DISTRIBUSI (FILTER: HARI INI / BULAN INI / RENTANG TANGGAL) */}
-                <div className="bg-white p-4 flex-1 flex flex-col min-h-0 justify-between gap-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="font-extrabold text-sm text-slate-900">
-                        Performa Lead Time Distribusi — {activeCabang === 'ALL' ? 'SEMUA CABANG' : activeCabang}{' '}
-                        <span className="text-sky-700">({ltData.periodLabel})</span>
-                      </h3>
-                      <p className="text-[11px] text-slate-500">
-                        Proporsi kecepatan distribusi barang berdasarkan selisih Tanggal Masuk sampai Tanggal Terkirim.
-                      </p>
-                    </div>
-
-                    {/* KONTROL PEMILIH PERIODE LEAD TIME */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-[11px] font-bold">
-                        <button
-                          type="button"
-                          onClick={() => setDashLtMode('TODAY')}
-                          className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
-                            dashLtMode === 'TODAY'
-                              ? 'bg-sky-800 text-white shadow-2xs'
-                              : 'text-slate-700 hover:bg-white'
-                          }`}
-                        >
-                          Hari Ini
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDashLtMode('MONTH')}
-                          className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
-                            dashLtMode === 'MONTH'
-                              ? 'bg-sky-800 text-white shadow-2xs'
-                              : 'text-slate-700 hover:bg-white'
-                          }`}
-                        >
-                          Bulan Ini
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDashLtMode('RANGE')}
-                          className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
-                            dashLtMode === 'RANGE'
-                              ? 'bg-sky-800 text-white shadow-2xs'
-                              : 'text-slate-700 hover:bg-white'
-                          }`}
-                        >
-                          Rentang Tanggal
-                        </button>
-                      </div>
-
-                      {dashLtMode === 'RANGE' && (
-                        <div className="flex items-center gap-1 bg-slate-50 border border-slate-300 rounded-lg px-2 py-0.5 text-[11px]">
-                          <input
-                            type="date"
-                            value={dashLtStart}
-                            onChange={(e) => setDashLtStart(e.target.value)}
-                            className="bg-transparent font-bold text-slate-800 focus:outline-none"
-                          />
-                          <span className="text-slate-400 font-bold">s/d</span>
-                          <input
-                            type="date"
-                            value={dashLtEnd}
-                            onChange={(e) => setDashLtEnd(e.target.value)}
-                            className="bg-transparent font-bold text-slate-800 focus:outline-none"
-                          />
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] ml-1">
-                        <span className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-bold text-slate-700">
-                          Terkirim: <strong className="text-slate-950">{ltData.totalTerkirimBulan} Resi</strong>
-                        </span>
-                        <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 font-bold text-emerald-800">
-                          SLA ≤ H+3: <strong>{ltData.slaPersen}%</strong>
-                        </span>
-                        <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 font-bold text-amber-800">
-                          Rata-rata: <strong>{ltData.avgLeadTime} Hari</strong>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* DIAGRAM LINGKARAN (DONUT CHART SVG) + TABEL RINCIAN SLA */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center flex-1 min-h-0">
-                    {/* Kiri: Donut Chart SVG + Legenda */}
-                    <div className="lg:col-span-5 flex items-center justify-center gap-6 bg-slate-50/80 rounded-xl border border-slate-200/80 p-3 h-full">
-                      <div className="relative w-36 h-36 shrink-0">
-                        <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90">
-                          <circle
-                            cx="70"
-                            cy="70"
-                            r={radius}
-                            fill="transparent"
-                            stroke="#e2e8f0"
-                            strokeWidth="18"
-                          />
-                          {donutSegments.map((seg, i) =>
-                            seg.pct > 0 ? (
-                              <circle
-                                key={i}
-                                cx="70"
-                                cy="70"
-                                r={radius}
-                                fill="transparent"
-                                stroke={seg.color.hex}
-                                strokeWidth="18"
-                                strokeDasharray={seg.strokeDasharray}
-                                strokeDashoffset={seg.strokeDashoffset}
-                              />
-                            ) : null
-                          )}
-                        </svg>
-                        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                          <span className="text-[9px] font-extrabold text-slate-500 uppercase">
-                            SLA ≤ H+3
-                          </span>
-                          <span className="text-xl font-black text-slate-900 leading-tight">
-                            {ltData.slaPersen}%
-                          </span>
-                          <span className="text-[10px] font-semibold text-slate-500">
-                            {ltData.totalTerkirimBulan} Resi
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5 flex-1 max-w-[180px] text-xs">
-                        {donutSegments.map((seg, i) => (
-                          <div key={i} className="flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-2 font-semibold text-slate-700">
-                              <span className={`w-2.5 h-2.5 rounded-full ${seg.color.dot}`} />
-                              {seg.key === 'H5_PLUS' ? '> H+4' : seg.key.replace('H', 'H+')}
-                            </span>
-                            <span className="font-black text-slate-900 tabular-nums">
-                              {seg.persen}%
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Kanan: Tabel Rincian Lead Time */}
-                    <div className="lg:col-span-7 overflow-auto border border-slate-200 rounded-xl h-full">
-                      <table className="w-full text-xs border-collapse">
-                        <thead className="bg-slate-900 text-white text-[11px]">
-                          <tr>
-                            <th className="py-2 px-3 text-left">KATEGORI LEAD TIME</th>
-                            <th className="py-2 px-3 text-right">RESI</th>
-                            <th className="py-2 px-3 text-right">COLY</th>
-                            <th className="py-2 px-3 text-right">BERAT (KG)</th>
-                            <th className="py-2 px-3 text-right">M3</th>
-                            <th className="py-2 px-3 text-right">PORSI</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200">
-                          {donutSegments.map((b, i) => (
-                            <tr key={i} className="hover:bg-slate-50">
-                              <td className="py-2 px-3">
-                                <div className="flex items-center gap-2 font-bold text-slate-800">
-                                  <span className={`w-2.5 h-2.5 rounded-full ${b.color.dot}`} />
-                                  {b.label}
-                                </div>
-                                <div className="text-[10px] text-slate-400 pl-4.5">{b.desc}</div>
-                              </td>
-                              <td className="py-2 px-3 text-right font-black text-slate-900 tabular-nums">
-                                {Number(b.resi || 0).toLocaleString('id-ID')}
-                              </td>
-                              <td className="py-2 px-3 text-right font-semibold text-slate-700 tabular-nums">
-                                {Number(b.coly || 0).toLocaleString('id-ID')}
-                              </td>
-                              <td className="py-2 px-3 text-right font-semibold text-slate-700 tabular-nums">
-                                {Number(b.kg || 0).toLocaleString('id-ID')}
-                              </td>
-                              <td className="py-2 px-3 text-right font-semibold text-slate-700 tabular-nums">
-                                {Number(b.m3 || 0).toLocaleString('id-ID')}
-                              </td>
-                              <td className="py-2 px-3 text-right font-black text-slate-900 tabular-nums">
-                                {b.persen}%
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
+          {/* ==================== 0. DASHBOARD UTAMA ==================== */}
+          {activeMenu === 'dashboard' && (
+            <DashboardTab
+              user={user}
+              activeCabang={activeCabang}
+              CabangSelectorCompact={CabangSelectorCompact}
+              todayWibISO={todayWibISO}
+            />
+          )}
 
           {/* ==================== 1. BARANG TERIMA ==================== */}
           {activeMenu === 'terima' && (
@@ -1380,738 +680,33 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
             />
           )}
 
-          {/* ==================== 3. BARANG KIRIM (RENTANG TANGGAL + PAGINASI) ==================== */}
+          {/* ==================== 3. BARANG KIRIM ==================== */}
           {activeMenu === 'kirim' && (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3.5 h-[calc(100vh-1.25rem)] overflow-hidden flex flex-col space-y-2.5">
-              {/* Header & Filter Rentang Tanggal + Pencarian */}
-              <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-                <h2 className="font-extrabold text-sm text-blue-950">
-                  📤 Data Barang Kirim — {activeCabang} ({Number(kirimSummary.totalResi || 0).toLocaleString('id-ID')} Resi)
-                </h2>
-
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  {CabangSelectorCompact}
-
-                  <div className="flex items-center gap-1 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1">
-                    <span className="text-slate-500 font-semibold">Dari:</span>
-                    <input
-                      type="date"
-                      value={kirimStartDate}
-                      onChange={(e) => {
-                        setKirimStartDate(e.target.value);
-                        setKirimPage(1);
-                      }}
-                      className="bg-transparent font-bold text-slate-800 focus:outline-none"
-                    />
-                    <span className="text-slate-400">s/d</span>
-                    <input
-                      type="date"
-                      value={kirimEndDate}
-                      onChange={(e) => {
-                        setKirimEndDate(e.target.value);
-                        setKirimPage(1);
-                      }}
-                      className="bg-transparent font-bold text-slate-800 focus:outline-none"
-                    />
-                  </div>
-
-                  <input
-                    type="text"
-                    value={kirimSearch}
-                    onChange={(e) => {
-                      setKirimSearch(e.target.value);
-                      setKirimPage(1);
-                    }}
-                    placeholder="Cari resi / pengirim / penerima / tujuan..."
-                    className="px-2.5 py-1 border border-slate-300 rounded-lg w-52 focus:outline-none focus:border-blue-700"
-                  />
-
-                  {(kirimStartDate || kirimEndDate || kirimSearch) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setKirimStartDate('');
-                        setKirimEndDate('');
-                        setKirimSearch('');
-                        setKirimPage(1);
-                      }}
-                      className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10px] cursor-pointer"
-                    >
-                      ✕ Reset
-                    </button>
-                  )}
-
-                  <button
-                    onClick={() => setOpenPasteKirim((v) => !v)}
-                    className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3 py-1.5 rounded-lg text-xs cursor-pointer"
-                  >
-                    {openPasteKirim ? '✕ Tutup Form Paste' : '📤 + Input / Paste'}
-                  </button>
-                  <button
-                    onClick={loadKirim}
-                    className="bg-blue-800 hover:bg-blue-900 text-white font-bold px-3 py-1.5 rounded-lg text-xs cursor-pointer"
-                  >
-                    🔄 Muat Ulang
-                  </button>
-                </div>
-              </div>
-
-              {/* Kartu Ringkasan Total Barang Kirim Tersimpan (7 Kartu) */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px] shrink-0">
-                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
-                  <div className="text-slate-500">Total Resi / Coly</div>
-                  <div className="font-extrabold text-slate-900 text-xs mt-0.5">
-                    {Number(kirimSummary.totalResi || 0).toLocaleString('id-ID')} Resi /{' '}
-                    {Number(kirimSummary.totalColy || 0).toLocaleString('id-ID')} Coly
-                  </div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">
-                    {Number(kirimSummary.totalKg || 0).toLocaleString('id-ID')} Kg •{' '}
-                    {Number(kirimSummary.totalM3 || 0).toLocaleString('id-ID')} M3
-                  </div>
-                </div>
-                <div className="p-2 rounded-lg bg-teal-50 border border-teal-200">
-                  <div className="text-teal-700 font-semibold">Total Omset Kirim</div>
-                  <div className="font-black text-teal-950 text-xs mt-0.5">
-                    {fmtRp(
-                      kirimSummary.totalOmsetKirim ??
-                        Number(kirimSummary.totalTunaiLunas || 0) +
-                          Number(kirimSummary.totalTunaiTagihan || 0) +
-                          Number(kirimSummary.totalTunaiTransfer || 0) +
-                          Number(kirimSummary.totalTujuan || 0) +
-                          Number(kirimSummary.totalVa || 0)
-                    )}
-                  </div>
-                  <div className="text-[10px] text-teal-700 mt-0.5">Tunai + Tujuan + VA</div>
-                </div>
-                <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
-                  <div className="text-emerald-700">Tunai (LUNAS)</div>
-                  <div className="font-extrabold text-emerald-900 text-xs mt-0.5">
-                    {fmtRp(kirimSummary.totalTunaiLunas)}
-                  </div>
-                </div>
-                <div className="p-2 rounded-lg bg-amber-50 border border-amber-200">
-                  <div className="text-amber-700">Tunai (TAGIHAN)</div>
-                  <div className="font-extrabold text-amber-900 text-xs mt-0.5">
-                    {fmtRp(kirimSummary.totalTunaiTagihan)}
-                  </div>
-                </div>
-                <div className="p-2 rounded-lg bg-sky-50 border border-sky-200">
-                  <div className="text-sky-700">Tunai (TRANSFER)</div>
-                  <div className="font-extrabold text-sky-900 text-xs mt-0.5">
-                    {fmtRp(kirimSummary.totalTunaiTransfer)}
-                  </div>
-                </div>
-                <div className="p-2 rounded-lg bg-purple-50 border border-purple-200">
-                  <div className="text-purple-700">Bayar Tujuan (COD)</div>
-                  <div className="font-extrabold text-purple-900 text-xs mt-0.5">
-                    {fmtRp(kirimSummary.totalTujuan)}
-                  </div>
-                </div>
-                <div className="p-2 rounded-lg bg-indigo-50 border border-indigo-200">
-                  <div className="text-indigo-700">Bayar VA</div>
-                  <div className="font-extrabold text-indigo-900 text-xs mt-0.5">
-                    {fmtRp(kirimSummary.totalVa)}
-                  </div>
-                </div>
-              </div>
-
-              {openPasteKirim && (
-                <div className="p-3 bg-slate-50 border border-slate-300 rounded-lg space-y-2 shrink-0">
-                  <p className="text-[11px] text-slate-600">
-                    Urutan 14 kolom Excel: <code>Tgl Brg | Tgl Brkt | Pengirim | No Resi | Penerima | Tujuan | Partai | Kg | M3 | Tunai | Tujuan Nom | VA | Bayar | Ket</code>
-                  </p>
-                  <textarea
-                    rows={5}
-                    value={rawPasteKirim}
-                    onChange={(e) => {
-                      setRawPasteKirim(e.target.value);
-                      setKirimOverrides({});
-                    }}
-                    placeholder="Tempel (Ctrl+V) baris barang kirim dari Excel di sini..."
-                    className="w-full p-2 border border-slate-300 rounded font-mono text-[11px] bg-white"
-                  />
-
-                  {parsedKirim.length > 0 && (() => {
-                    const invalidKirimCount = parsedKirim.filter((p) => !p.isValid).length;
-                    const hasInvalidKirim = invalidKirimCount > 0;
-                    const sumPartai = parsedKirim.reduce((s, p) => s + parseNum(p.partai), 0);
-                    const sumTunai = parsedKirim.reduce((s, p) => s + parseNum(p.tunai), 0);
-                    const sumTujuan = parsedKirim.reduce((s, p) => s + parseNum(p.tujuanNom), 0);
-                    const sumVa = parsedKirim.reduce((s, p) => s + parseNum(p.va), 0);
-
-                    return (
-                      <div className="space-y-2 pt-1">
-                        <div className="flex flex-wrap items-center gap-3 px-3 py-2 bg-sky-100/80 border border-sky-300 rounded text-[11px] text-slate-800">
-                          <span className="font-extrabold text-sky-950">📊 Kroscek Hasil Paste:</span>
-                          <span>Total Resi: <b>{parsedKirim.length}</b></span>
-                          <span>Partai: <b>{sumPartai}</b></span>
-                          <span>Tunai: <b className="text-emerald-800">{fmtRp(sumTunai)}</b></span>
-                          <span>Tujuan: <b className="text-purple-800">{fmtRp(sumTujuan)}</b></span>
-                          <span>VA: <b className="text-indigo-800">{fmtRp(sumVa)}</b></span>
-                        </div>
-
-                        <div className="max-h-72 overflow-auto border border-slate-300 rounded bg-white">
-                          <table className="w-full text-[11px] border-collapse whitespace-nowrap">
-                            <thead className="bg-slate-800 text-white sticky top-0 z-10">
-                              <tr>
-                                <th className="p-1.5 text-center">Brs</th>
-                                <th className="p-1.5 text-left">Status Validasi</th>
-                                <th className="p-1.5 text-left">Tgl Brg</th>
-                                <th className="p-1.5 text-left">No. Resi</th>
-                                <th className="p-1.5 text-left">Pengirim</th>
-                                <th className="p-1.5 text-left">Penerima</th>
-                                <th className="p-1.5 text-center">Tujuan</th>
-                                <th className="p-1.5 text-center">Coly</th>
-                                <th className="p-1.5 text-right">Kg</th>
-                                <th className="p-1.5 text-right">M3</th>
-                                <th className="p-1.5 text-right">Tunai</th>
-                                <th className="p-1.5 text-right">Tujuan</th>
-                                <th className="p-1.5 text-right">VA</th>
-                                <th className="p-1.5 text-center">Bayar (Wajib Tunai)</th>
-                                <th className="p-1.5 text-left">Keterangan</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200">
-                              {parsedKirim.map((p) => (
-                                <tr
-                                  key={p.rowNum}
-                                  className={p.isValid ? 'bg-white hover:bg-slate-50' : 'bg-rose-50 text-rose-900'}
-                                >
-                                  <td className="p-1 text-center font-bold">{p.rowNum}</td>
-                                  <td className="p-1 font-bold">
-                                    {p.isValid ? (
-                                      <span className="text-emerald-700">✅ SIAP</span>
-                                    ) : (
-                                      <span className="text-rose-700">❌ {p.errorMsg}</span>
-                                    )}
-                                  </td>
-                                  <td className="p-1">{p.tglBrg || '-'}</td>
-                                  <td className="p-1 font-bold text-blue-900">{p.resi || '-'}</td>
-                                  <td className="p-1">{p.pengirim || '-'}</td>
-                                  <td className="p-1">{p.penerima || '-'}</td>
-                                  <td className="p-1 text-center font-semibold">{p.tujuan || '-'}</td>
-                                  <td className="p-1 text-center">{p.partai}</td>
-                                  <td className="p-1 text-right">{p.kg}</td>
-                                  <td className="p-1 text-right">{p.m3}</td>
-                                  <td className="p-1 text-right font-semibold">{p.tunai}</td>
-                                  <td className="p-1 text-right">{p.tujuanNom}</td>
-                                  <td className="p-1 text-right">{p.va}</td>
-                                  <td className="p-1 text-center">
-                                    <select
-                                      value={p.bayar}
-                                      onChange={(e) =>
-                                        setKirimOverrides((prev) => ({
-                                          ...prev,
-                                          [p.rowNum - 1]: {
-                                            ...prev[p.rowNum - 1],
-                                            bayar: e.target.value,
-                                          },
-                                        }))
-                                      }
-                                      className={`px-1 py-0.5 border rounded text-[11px] font-bold focus:outline-none ${
-                                        p.numTunai > 0 && !p.bayar
-                                          ? 'border-rose-500 bg-rose-100 text-rose-900'
-                                          : 'border-slate-300 bg-white text-slate-800'
-                                      }`}
-                                    >
-                                      <option value="">{p.numTunai > 0 ? '-- WAJIB --' : '-'}</option>
-                                      <option value="LUNAS">LUNAS</option>
-                                      <option value="TAGIHAN">TAGIHAN</option>
-                                      <option value="TRANSFER">TRANSFER</option>
-                                    </select>
-                                  </td>
-                                  <td className="p-1">
-                                    <input
-                                      type="text"
-                                      value={p.ket}
-                                      onChange={(e) =>
-                                        setKirimOverrides((prev) => ({
-                                          ...prev,
-                                          [p.rowNum - 1]: {
-                                            ...prev[p.rowNum - 1],
-                                            ket: e.target.value,
-                                          },
-                                        }))
-                                      }
-                                      placeholder="Keterangan..."
-                                      className="w-32 px-1.5 py-0.5 border border-slate-300 rounded bg-white text-slate-800 focus:outline-none focus:border-sky-600"
-                                    />
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-
-                        <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
-                          <div className="text-xs font-bold">
-                            {hasInvalidKirim ? (
-                              <span className="text-rose-700">
-                                ⛔ Ditemukan {invalidKirimCount} baris belum valid/dobel. Perbaiki dulu sebelum menyimpan.
-                              </span>
-                            ) : (
-                              <span className="text-emerald-700">
-                                ✅ Siap simpan {parsedKirim.length} resi Barang Kirim
-                              </span>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            disabled={hasInvalidKirim || loadingKirim}
-                            onClick={simpanKirim}
-                            className={`text-white font-bold px-4 py-1.5 rounded text-xs shadow ${
-                              hasInvalidKirim || loadingKirim
-                                ? 'bg-slate-400 cursor-not-allowed'
-                                : 'bg-emerald-700 hover:bg-emerald-800'
-                            }`}
-                          >
-                            {loadingKirim
-                              ? 'Menyimpan...'
-                              : hasInvalidKirim
-                              ? '🔒 Tombol Simpan Terkunci'
-                              : `💾 Simpan Barang Kirim (${parsedKirim.length} Resi)`}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
-
-              {/* Tabel Data Barang Kirim Tersimpan */}
-              <div className="overflow-auto flex-1 min-h-0 w-full border border-slate-200 rounded-lg">
-                <table className="w-full text-[11px] leading-tight border-collapse whitespace-nowrap">
-                  <thead className="bg-blue-950 text-white sticky top-0 z-10">
-                    <tr>
-                      <th className="py-1.5 px-1.5 text-left">Tgl Barang</th>
-                      <th className="py-1.5 px-1.5 text-left">No. Resi</th>
-                      <th className="py-1.5 px-1.5 text-left max-w-[130px]">Pengirim</th>
-                      <th className="py-1.5 px-1.5 text-left max-w-[140px]">Penerima</th>
-                      <th className="py-1.5 px-1 text-center">Tjn</th>
-                      <th className="py-1.5 px-1 text-center">Coly</th>
-                      <th className="py-1.5 px-1 text-right">Kg</th>
-                      <th className="py-1.5 px-1 text-right">M3</th>
-                      <th className="py-1.5 px-1.5 text-right bg-teal-900/70">Fee Kirim</th>
-                      <th className="py-1.5 px-1.5 text-right">Tunai</th>
-                      <th className="py-1.5 px-1.5 text-right">Tujuan</th>
-                      <th className="py-1.5 px-1.5 text-right">VA</th>
-                      <th className="py-1.5 px-1 text-center">Bayar</th>
-                      <th className="py-1.5 px-1.5 text-left max-w-[110px]">Ket</th>
-                      <th className="py-1.5 px-1 text-center">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {loadingKirim ? (
-                      <tr>
-                        <td colSpan={15} className="p-4 text-center text-slate-500">
-                          Memuat data barang kirim...
-                        </td>
-                      </tr>
-                    ) : kirimRows.length === 0 ? (
-                      <tr>
-                        <td colSpan={15} className="p-4 text-center text-slate-500">
-                          Belum ada data barang kirim pada filter tersebut.
-                        </td>
-                      </tr>
-                    ) : (
-                      kirimRows.map((r) => {
-                        const ketText = r.keterangan || r.ket || '-';
-                        return (
-                          <tr key={r.id} className="hover:bg-sky-50/70">
-                            <td className="py-1 px-1.5 font-medium">{r.tglBarang || r.tglBerangkat || '-'}</td>
-                            <td className="py-1 px-1.5 font-bold text-blue-900">{r.resi}</td>
-                            <td title={r.pengirim} className="py-1 px-1.5 max-w-[130px] truncate">
-                              {r.pengirim}
-                            </td>
-                            <td title={r.penerima} className="py-1 px-1.5 max-w-[140px] truncate">
-                              {r.penerima}
-                            </td>
-                            <td className="py-1 px-1 text-center font-semibold">{r.tujuan}</td>
-                            <td className="py-1 px-1 text-center">{r.coly ?? r.partai}</td>
-                            <td className="py-1 px-1 text-right">{r.kg}</td>
-                            <td className="py-1 px-1 text-right">{r.m3}</td>
-                            <td className="py-1 px-1.5 text-right font-bold text-teal-800 bg-teal-50/40">
-                              {fmtRp(
-                                r.feeKirim ??
-                                  Math.round(((Number(r.kg) || 0) + (Number(r.m3) || 0) * 250) * 2350 * 0.15)
-                              )}
-                            </td>
-                            <td className="py-1 px-1.5 text-right font-semibold">{fmtRp(r.tunai)}</td>
-                            <td className="py-1 px-1.5 text-right">{fmtRp(r.tujuanNom)}</td>
-                            <td className="py-1 px-1.5 text-right">{fmtRp(r.va)}</td>
-                            <td className="py-1 px-1 text-center">
-                              {r.bayar ? (
-                                <span
-                                  className={`px-1 py-0.5 rounded text-[9px] font-bold ${
-                                    r.bayar === 'LUNAS'
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : r.bayar === 'TAGIHAN'
-                                      ? 'bg-amber-100 text-amber-800'
-                                      : 'bg-sky-100 text-sky-800'
-                                  }`}
-                                >
-                                  {r.bayar}
-                                </span>
-                              ) : (
-                                '-'
-                              )}
-                            </td>
-                            <td title={ketText} className="py-1 px-1.5 max-w-[110px] truncate text-slate-600">
-                              {ketText}
-                            </td>
-                            <td className="py-1 px-1 text-center">
-                              <button
-                                type="button"
-                                onClick={() => setEditKirimItem({ ...r })}
-                                className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[10px]"
-                              >
-                                ✏️ Edit
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Bar Paginasi Barang Kirim */}
-              <div className="pt-1.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
-                <div className="text-slate-600">
-                  Menampilkan{' '}
-                  <b>
-                    {kirimPagination.totalRows === 0
-                      ? 0
-                      : (kirimPagination.page - 1) * kirimPagination.pageSize + 1}
-                    –{Math.min(kirimPagination.page * kirimPagination.pageSize, kirimPagination.totalRows)}
-                  </b>{' '}
-                  dari <b>{kirimPagination.totalRows.toLocaleString('id-ID')}</b> resi
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <select
-                    value={kirimPageSize}
-                    onChange={(e) => {
-                      setKirimPageSize(Number(e.target.value));
-                      setKirimPage(1);
-                    }}
-                    className="px-2 py-1 border border-slate-300 rounded bg-white font-bold text-slate-700"
-                  >
-                    <option value={50}>50 / hal</option>
-                    <option value={100}>100 / hal</option>
-                    <option value={200}>200 / hal</option>
-                  </select>
-
-                  <button
-                    type="button"
-                    disabled={kirimPagination.page <= 1}
-                    onClick={() => setKirimPage((p) => Math.max(1, p - 1))}
-                    className="px-2.5 py-1 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
-                  >
-                    ‹ Sebelumnya
-                  </button>
-                  <span className="font-bold text-slate-800">
-                    Hal {kirimPagination.page} / {kirimPagination.totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={kirimPagination.page >= kirimPagination.totalPages}
-                    onClick={() => setKirimPage((p) => Math.min(kirimPagination.totalPages, p + 1))}
-                    className="px-2.5 py-1 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
-                  >
-                    Berikutnya ›
-                  </button>
-                </div>
-              </div>
-            </div>
+            <KirimTab
+              activeCabang={activeCabang}
+              CabangSelectorCompact={CabangSelectorCompact}
+              fmtRp={fmtRp}
+              parseNum={parseNum}
+              notify={notify}
+              setEditKirimItem={setEditKirimItem}
+              reloadTrigger={kirimReloadTrigger}
+            />
           )}
           
           {/* ==================== 4. TAGIHAN CUSTOMER ==================== */}
           {activeMenu === 'tagihan' && (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3 space-y-2.5 flex-1 flex flex-col min-h-0">
-              {/* BARIS 1: JUDUL HALAMAN & KONTROL FILTER */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-100">
-                <div className="flex items-center gap-2 min-w-0">
-                  <h2 className="font-extrabold text-sm text-slate-800 truncate">
-                    🧾 Piutang &amp; Tagihan Customer — {activeCabang}
-                  </h2>
-                  <span className="hidden xl:inline text-[11px] text-slate-500">
-                    • Monitoring pelunasan tagihan distribusi &amp; barang kirim
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {CabangSelectorCompact}
-                  <input
-                    type="text"
-                    value={searchTagihan}
-                    onChange={(e) => setSearchTagihan(e.target.value)}
-                    placeholder="Cari resi / nama customer..."
-                    className="px-2.5 py-1 border border-slate-300 rounded-lg text-xs w-44 sm:w-52"
-                  />
-                  <select
-                    value={filterStatusTagihan}
-                    onChange={(e) => setFilterStatusTagihan(e.target.value)}
-                    className="px-2.5 py-1 border border-slate-300 rounded-lg font-bold text-xs bg-white"
-                  >
-                    <option value="ALL">Semua Status</option>
-                    <option value="BELUM LUNAS">BELUM LUNAS</option>
-                    <option value="LUNAS">SUDAH LUNAS</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={loadTagihan}
-                    className="px-3 py-1 bg-blue-800 hover:bg-blue-900 text-white font-bold rounded-lg text-xs transition cursor-pointer"
-                  >
-                    🔄 Refresh
-                  </button>
-                </div>
-              </div>
-
-              {/* BARIS 2: 3 KARTU RINGKASAN MENYATU DI DALAM PANEL */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="bg-sky-50/70 px-3 py-2 rounded-lg border border-sky-200/90 flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wide">
-                      Tagihan Distribusi (Belum Lunas)
-                    </p>
-                    <p className="text-lg font-black text-sky-800 leading-tight mt-0.5 tabular-nums">
-                      {fmtRp(tagihanData.summary.tagihanDistribusiBelumLunas)}
-                    </p>
-                    <p className="text-[10px] text-slate-500">
-                      {tagihanData.distribusiRows.filter((r) => r.status !== 'LUNAS').length} resi belum lunas
-                    </p>
-                  </div>
-                  <span className="text-xl opacity-80">🚚</span>
-                </div>
-
-                <div className="bg-indigo-50/70 px-3 py-2 rounded-lg border border-indigo-200/90 flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wide">
-                      Tagihan Barang Kirim (Belum Lunas)
-                    </p>
-                    <p className="text-lg font-black text-indigo-800 leading-tight mt-0.5 tabular-nums">
-                      {fmtRp(tagihanData.summary.tagihanKirimBelumLunas)}
-                    </p>
-                    <p className="text-[10px] text-slate-500">
-                      {tagihanData.kirimRows.filter((r) => r.status !== 'LUNAS').length} resi belum lunas
-                    </p>
-                  </div>
-                  <span className="text-xl opacity-80">📤</span>
-                </div>
-
-                <div className="bg-amber-50/80 px-3 py-2 rounded-lg border border-amber-300/90 flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wide">
-                      Total Piutang Belum Lunas
-                    </p>
-                    <p className="text-lg font-black text-amber-700 leading-tight mt-0.5 tabular-nums">
-                      {fmtRp(tagihanData.summary.totalTagihanBelumLunas)}
-                    </p>
-                    <p className="text-[10px] font-bold text-emerald-700">
-                      Sudah Lunas: {fmtRp(tagihanData.summary.totalSudahLunas)}
-                    </p>
-                  </div>
-                  <span className="text-xl opacity-80">💰</span>
-                </div>
-              </div>
-
-              {/* BARIS 3: SUB-TAB SWITCHER */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setTagihanSubTab('DISTRIBUSI')}
-                    className={`px-3 py-1.5 rounded-lg font-bold text-xs border transition cursor-pointer ${
-                      tagihanSubTab === 'DISTRIBUSI'
-                        ? 'bg-sky-800 text-white border-sky-800 shadow-2xs'
-                        : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
-                    }`}
-                  >
-                    🚚 Tagihan Distribusi ({filteredTagihanDistribusi.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTagihanSubTab('KIRIM')}
-                    className={`px-3 py-1.5 rounded-lg font-bold text-xs border transition cursor-pointer ${
-                      tagihanSubTab === 'KIRIM'
-                        ? 'bg-sky-800 text-white border-sky-800 shadow-2xs'
-                        : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
-                    }`}
-                  >
-                    📤 Tagihan Barang Kirim ({filteredTagihanKirim.length})
-                  </button>
-                </div>
-
-                <span className="text-[11px] text-slate-500">
-                  Menampilkan{' '}
-                  <strong className="text-slate-800">
-                    {tagihanSubTab === 'DISTRIBUSI'
-                      ? filteredTagihanDistribusi.length
-                      : filteredTagihanKirim.length}
-                  </strong>{' '}
-                  data tagihan
-                </span>
-              </div>
-
-              {/* BARIS 4: TABEL UTAMA (TINGGI MAKSIMAL MENGISI LAYAR) */}
-              {tagihanSubTab === 'DISTRIBUSI' && (
-                <div className="overflow-auto max-h-[calc(100vh-195px)] flex-1 min-h-0 border border-slate-200 rounded-lg">
-                  <table className="w-full text-[11px] leading-tight border-collapse whitespace-nowrap">
-                    <thead className="bg-sky-800 text-white sticky top-0 z-10">
-                      <tr>
-                        <th className="py-1.5 px-2 text-left">Tgl Kirim</th>
-                        <th className="py-1.5 px-2 text-left">No. Resi</th>
-                        <th className="py-1.5 px-2 text-left">Penerima Resi (Aktual)</th>
-                        <th className="py-1.5 px-2 text-left">Sopir / AG</th>
-                        <th className="py-1.5 px-2 text-right">Nominal Tagihan</th>
-                        <th className="py-1.5 px-2 text-center">Status</th>
-                        <th className="py-1.5 px-2 text-left">Tgl Lunas &amp; Metode</th>
-                        <th className="py-1.5 px-2 text-center">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {loadingTagihan ? (
-                        <tr>
-                          <td colSpan={8} className="p-4 text-center text-slate-500">
-                            Memuat tagihan distribusi...
-                          </td>
-                        </tr>
-                      ) : filteredTagihanDistribusi.length === 0 ? (
-                        <tr>
-                          <td colSpan={8} className="p-4 text-center text-slate-500">
-                            Tidak ada data tagihan distribusi pada cabang {activeCabang}.
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredTagihanDistribusi.map((t) => (
-                          <tr key={`dist-${t.resi}`} className="hover:bg-sky-50/60">
-                            <td className="py-1.5 px-2">{t.tanggal}</td>
-                            <td className="py-1.5 px-2 font-bold text-blue-900">{t.resi}</td>
-                            <td className="py-1.5 px-2 font-semibold">{t.customer}</td>
-                            <td className="py-1.5 px-2">{t.sopir}</td>
-                            <td className="py-1.5 px-2 text-right font-bold tabular-nums">
-                              {fmtRp(t.nominalTagihan)}
-                            </td>
-                            <td className="py-1.5 px-2 text-center">
-                              <span
-                                className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                                  t.status === 'LUNAS'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
-                              >
-                                {t.status}
-                              </span>
-                            </td>
-                            <td className="py-1.5 px-2">
-                              {t.status === 'LUNAS'
-                                ? `${t.tglLunas} (${t.metodeBayar} - ${fmtRp(t.nominalBayar)})`
-                                : '-'}
-                            </td>
-                            <td className="py-1.5 px-2 text-center">
-                              {t.status !== 'LUNAS' && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setModalLunasItem(t);
-                                    setLunasNominal(String(t.nominalTagihan));
-                                    setLunasMetode('TRANSFER');
-                                    setLunasKet('');
-                                  }}
-                                  className="px-2.5 py-0.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded text-[10px] cursor-pointer"
-                                >
-                                  ✓ Lunasi
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {tagihanSubTab === 'KIRIM' && (
-                <div className="overflow-auto max-h-[calc(100vh-195px)] flex-1 min-h-0 border border-slate-200 rounded-lg">
-                  <table className="w-full text-[11px] leading-tight border-collapse whitespace-nowrap">
-                    <thead className="bg-sky-800 text-white sticky top-0 z-10">
-                      <tr>
-                        <th className="py-1.5 px-2 text-left">Tgl Barang</th>
-                        <th className="py-1.5 px-2 text-left">No. Resi</th>
-                        <th className="py-1.5 px-2 text-left">Pengirim (Customer Tagihan)</th>
-                        <th className="py-1.5 px-2 text-left">Penerima &amp; Tujuan</th>
-                        <th className="py-1.5 px-2 text-right">Nominal Tagihan</th>
-                        <th className="py-1.5 px-2 text-center">Status</th>
-                        <th className="py-1.5 px-2 text-left">Tgl Lunas &amp; Metode</th>
-                        <th className="py-1.5 px-2 text-center">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {loadingTagihan ? (
-                        <tr>
-                          <td colSpan={8} className="p-4 text-center text-slate-500">
-                            Memuat tagihan barang kirim...
-                          </td>
-                        </tr>
-                      ) : filteredTagihanKirim.length === 0 ? (
-                        <tr>
-                          <td colSpan={8} className="p-4 text-center text-slate-500">
-                            Tidak ada data tagihan barang kirim pada cabang {activeCabang}.
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredTagihanKirim.map((t) => (
-                          <tr key={`kirim-${t.resi}`} className="hover:bg-sky-50/60">
-                            <td className="py-1.5 px-2">{t.tanggal}</td>
-                            <td className="py-1.5 px-2 font-bold text-blue-900">{t.resi}</td>
-                            <td className="py-1.5 px-2 font-semibold">{t.customer}</td>
-                            <td className="py-1.5 px-2">{t.sopir}</td>
-                            <td className="py-1.5 px-2 text-right font-bold tabular-nums">
-                              {fmtRp(t.nominalTagihan)}
-                            </td>
-                            <td className="py-1.5 px-2 text-center">
-                              <span
-                                className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                                  t.status === 'LUNAS'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
-                              >
-                                {t.status}
-                              </span>
-                            </td>
-                            <td className="py-1.5 px-2">
-                              {t.status === 'LUNAS'
-                                ? `${t.tglLunas} (${t.metodeBayar} - ${fmtRp(t.nominalBayar)})`
-                                : '-'}
-                            </td>
-                            <td className="py-1.5 px-2 text-center">
-                              {t.status !== 'LUNAS' && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setModalLunasItem(t);
-                                    setLunasNominal(String(t.nominalTagihan));
-                                    setLunasMetode('TRANSFER');
-                                    setLunasKet('');
-                                  }}
-                                  className="px-2.5 py-0.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded text-[10px] cursor-pointer"
-                                >
-                                  ✓ Lunasi
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+            <TagihanTab
+              activeCabang={activeCabang}
+              CabangSelectorCompact={CabangSelectorCompact}
+              fmtRp={fmtRp}
+              onOpenLunas={(t) => {
+                setModalLunasItem(t);
+                setLunasNominal(String(t.nominalTagihan));
+                setLunasMetode('TRANSFER');
+                setLunasKet('');
+              }}
+              reloadTrigger={tagihanReloadTrigger}
+            />
           )}
 
           {/* ==================== 5. KAS GUDANG & REKAP HARIAN ==================== */}
@@ -2171,220 +766,26 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
 
           {/* ==================== 9. PENGATURAN APLIKASI & USER ==================== */}
           {activeMenu === 'pengaturan' && (
-            <div className="space-y-4">
-              {/* KARTU 1: UBAH PASSWORD AKUN SENDIRI */}
-              <div className="bg-white rounded-2xl border border-sky-200 shadow-sm p-4 space-y-3">
-                <h2 className="font-bold text-sm text-sky-950">
-                  🔐 Keamanan Akun Login ({user.nama} — {user.username})
-                </h2>
-                <div className="flex flex-wrap items-end gap-2.5">
-                  <div className="w-64">
-                    <label className="block font-bold mb-1 text-slate-600">
-                      Password Baru untuk Akun Anda
-                    </label>
-                    <input
-                      type="password"
-                      value={myNewPass}
-                      onChange={(e) => setMyNewPass(e.target.value)}
-                      placeholder="Minimal 4 karakter"
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleGantiPassword(user.id, myNewPass)}
-                    className="px-4 py-1.5 bg-sky-700 hover:bg-sky-800 text-white font-bold rounded-lg"
-                  >
-                    💾 Simpan Password Baru
-                  </button>
-                </div>
-              </div>
-
-              {/* KARTU 2: MANAJEMEN USER CABANG & PUSAT */}
-              <div className="bg-white rounded-2xl border border-sky-200 shadow-sm p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="font-bold text-sm text-sky-950">
-                      👥 Manajemen Akun User (6 Cabang &amp; Pusat)
-                    </h2>
-                    <p className="text-[11px] text-slate-500">
-                      Kelola hak akses login admin cabang maupun akun monitoring pusat.
-                    </p>
-                  </div>
-                  <button
-                    onClick={loadUsers}
-                    className="px-3 py-1.5 bg-sky-700 text-white font-bold rounded-lg"
-                  >
-                    🔄 Muat Ulang
-                  </button>
-                </div>
-
-                {user.role === 'PUSAT' && (
-                  <form
-                    onSubmit={handleTambahUser}
-                    className="p-3 bg-sky-50/80 border border-sky-200 rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end"
-                  >
-                    <div>
-                      <label className="block font-bold mb-1">Username *</label>
-                      <input
-                        type="text"
-                        value={newUsername}
-                        onChange={(e) => setNewUsername(e.target.value)}
-                        placeholder="misal: bms2"
-                        className="w-full px-2.5 py-1.5 border rounded-lg bg-white lowercase"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold mb-1">Nama Lengkap *</label>
-                      <input
-                        type="text"
-                        value={newNama}
-                        onChange={(e) => setNewNama(e.target.value)}
-                        placeholder="Admin Banyumas Selatan"
-                        className="w-full px-2.5 py-1.5 border rounded-lg bg-white"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold mb-1">Hak Akses</label>
-                      <select
-                        value={newRole}
-                        onChange={(e) => setNewRole(e.target.value as 'CABANG' | 'PUSAT')}
-                        className="w-full px-2.5 py-1.5 border rounded-lg bg-white font-bold"
-                      >
-                        <option value="CABANG">CABANG</option>
-                        <option value="PUSAT">PUSAT (SEMUA CABANG)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-bold mb-1">Cabang</label>
-                      <select
-                        value={newUserCabang}
-                        disabled={newRole === 'PUSAT'}
-                        onChange={(e) => setNewUserCabang(e.target.value)}
-                        className="w-full px-2.5 py-1.5 border rounded-lg bg-white disabled:opacity-50"
-                      >
-                        {CABANG_LIST.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-bold mb-1">Password Awal *</label>
-                      <input
-                        type="text"
-                        value={newUserPass}
-                        onChange={(e) => setNewUserPass(e.target.value)}
-                        className="w-full px-2.5 py-1.5 border rounded-lg bg-white"
-                        required
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg"
-                    >
-                      ➕ Tambah Akun
-                    </button>
-                  </form>
-                )}
-
-                <div className="overflow-auto border border-slate-200 rounded-xl">
-                  <table className="w-full border-collapse whitespace-nowrap">
-                    <thead className="bg-sky-800 text-white">
-                      <tr>
-                        <th className="p-2 text-left">Username</th>
-                        <th className="p-2 text-left">Nama Lengkap</th>
-                        <th className="p-2 text-center">Role</th>
-                        <th className="p-2 text-left">Cabang</th>
-                        <th className="p-2 text-center">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {loadingUsers ? (
-                        <tr>
-                          <td colSpan={5} className="p-4 text-center text-slate-500">
-                            Memuat daftar user...
-                          </td>
-                        </tr>
-                      ) : (
-                        userList.map((u) => (
-                          <tr key={u.id} className="hover:bg-sky-50/50">
-                            <td className="p-2 font-bold text-sky-900">{u.username}</td>
-                            <td className="p-2 font-semibold">{u.nama}</td>
-                            <td className="p-2 text-center">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  u.role === 'PUSAT'
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : 'bg-sky-100 text-sky-800'
-                                }`}
-                              >
-                                {u.role}
-                              </span>
-                            </td>
-                            <td className="p-2 font-bold">{u.cabang}</td>
-                            <td className="p-2 text-center space-x-1.5">
-                              {user.role === 'PUSAT' && (
-                                <>
-                                  <button
-                                    onClick={() => handleGantiPassword(u.id, 'baraka123')}
-                                    className="px-2 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded font-bold"
-                                  >
-                                    Reset ke baraka123
-                                  </button>
-                                  {u.id !== user.id && (
-                                    <button
-                                      onClick={() => handleHapusUser(u.id, u.username)}
-                                      className="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold"
-                                    >
-                                      Hapus
-                                    </button>
-                                  )}
-                                </>
-                              )}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* KARTU 3: RINGKASAN PARAMETER ATURAN BISNIS AKTIF */}
-              <div className="bg-white rounded-2xl border border-sky-200 shadow-sm p-4 space-y-2.5">
-                <h2 className="font-bold text-sm text-sky-950">
-                  ⚖️ Parameter Aturan Bisnis &amp; Tarif Operasional (Aktif)
-                </h2>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div className="p-3 rounded-xl bg-sky-50 border border-sky-200">
-                    <p className="font-bold text-sky-900">Tarif Dasar Fee Terima</p>
-                    <p className="text-[11px] text-slate-600 mt-1">
-                      • Resi Awalan <strong>&quot;K&quot;</strong>: <strong>Rp 1.700 / Kg Eq</strong>
-                      <br />• Resi Reguler: <strong>Rp 2.350 / Kg Eq</strong>
-                      <br />• Konversi Kubikasi: <strong>1 M3 = 250 Kg</strong>
-                    </p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-sky-50 border border-sky-200">
-                    <p className="font-bold text-sky-900">Skema Persentase Lead Time</p>
-                    <p className="text-[11px] text-slate-600 mt-1">
-                      • 1–2 Hari: <strong>100%</strong> • 3 Hari: <strong>50%</strong>
-                      <br />• 4 Hari: <strong>0%</strong> • 5 Hari: <strong>-25%</strong>
-                      <br />• 6 Hari: <strong>-50%</strong> • &ge;7 Hari: <strong>-100%</strong>
-                    </p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-sky-50 border border-sky-200">
-                    <p className="font-bold text-sky-900">Cakupan Operasional (6 Cabang)</p>
-                    <p className="text-[11px] text-slate-600 mt-1">
-                      Purwokerto, Cilacap, Purbalingga, Banjarnegara, Kebumen, dan Banyumas Selatan.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <PengaturanTab
+              user={user}
+              CABANG_LIST={CABANG_LIST}
+              userList={userList}
+              loadingUsers={loadingUsers}
+              loadUsers={loadUsers}
+              handleGantiPassword={handleGantiPassword}
+              handleTambahUser={handleTambahUser}
+              handleHapusUser={handleHapusUser}
+              newUsername={newUsername}
+              setNewUsername={setNewUsername}
+              newNama={newNama}
+              setNewNama={setNewNama}
+              newRole={newRole}
+              setNewRole={setNewRole}
+              newUserCabang={newUserCabang}
+              setNewUserCabang={setNewUserCabang}
+              newUserPass={newUserPass}
+              setNewUserPass={setNewUserPass}
+            />
           )}
         </main>
       </div>
@@ -3123,10 +1524,9 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={loadingKirim}
-                  className="px-4 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
+                  className="px-4 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-bold ..."
                 >
-                  {loadingKirim ? 'Menyimpan...' : '💾 Simpan Perubahan'}
+                  💾 Simpan Perubahan
                 </button>
               </div>
             </form>

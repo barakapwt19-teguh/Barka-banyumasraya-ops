@@ -1,16 +1,34 @@
 import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
 import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
-import { COOKIE_NAME, createSessionToken, UserSession } from '@/lib/auth';
+import { COOKIE_NAME, createSessionToken, UserRole, UserSession } from '@/lib/auth';
+
+const CAPTCHA_COOKIE = 'baraka_captcha';
+const VALID_ROLES: UserRole[] = ['PUSAT', 'ADMIN_CABANG', 'STAF_CABANG'];
 
 export async function POST(req: Request) {
   try {
-    const { username, password } = await req.json();
+    const { username, password, captchaAnswer } = await req.json();
     const uname = String(username || '').trim().toLowerCase();
     const pass = String(password || '');
+    const userCaptcha = String(captchaAnswer || '').trim();
 
     if (!uname || !pass) {
-      return NextResponse.json({ ok: false, error: 'Username dan password wajib diisi.' }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: 'Username dan password wajib diisi.' },
+        { status: 400 }
+      );
+    }
+
+    // Validasi Math CAPTCHA dari cookie httpOnly
+    const cookieStore = await cookies();
+    const expectedCaptcha = cookieStore.get(CAPTCHA_COOKIE)?.value;
+    if (!expectedCaptcha || userCaptcha !== expectedCaptcha) {
+      return NextResponse.json(
+        { ok: false, error: 'Jawaban keamanan (CAPTCHA) salah atau kedaluwarsa. Silakan coba lagi.' },
+        { status: 400 }
+      );
     }
 
     const res = await db.execute({
@@ -28,16 +46,22 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: 'Password salah.' }, { status: 401 });
     }
 
+    const rawRole = String(row.role || 'ADMIN_CABANG').trim().toUpperCase() as UserRole;
+    const role: UserRole = VALID_ROLES.includes(rawRole) ? rawRole : 'ADMIN_CABANG';
+
     const sessionPayload: UserSession = {
       id: Number(row.id),
       username: String(row.username),
       nama: String(row.nama),
-      role: (String(row.role) === 'PUSAT' ? 'PUSAT' : 'ADMIN_CABANG'),
+      role,
       cabang: String(row.cabang),
     };
 
     const token = await createSessionToken(sessionPayload);
     const response = NextResponse.json({ ok: true, user: sessionPayload });
+
+    // Hapus cookie CAPTCHA setelah berhasil login
+    response.cookies.delete(CAPTCHA_COOKIE);
 
     response.cookies.set(COOKIE_NAME, token, {
       httpOnly: true,

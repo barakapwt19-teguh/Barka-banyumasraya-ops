@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
-import { getSession } from '@/lib/auth';
+import { getSession, isStrongPassword, PASSWORD_RULE_MSG, UserRole } from '@/lib/auth';
+
+const VALID_ROLES: UserRole[] = ['PUSAT', 'ADMIN_CABANG', 'STAF_CABANG'];
 
 export async function GET() {
   const session = await getSession();
@@ -43,11 +45,8 @@ export async function POST(req: Request) {
       const targetId = Number(body.userId || session.id);
       const newPassword = String(body.newPassword || '').trim();
 
-      if (newPassword.length < 4) {
-        return NextResponse.json(
-          { ok: false, error: 'Password baru minimal 4 karakter.' },
-          { status: 400 }
-        );
+      if (!isStrongPassword(newPassword)) {
+        return NextResponse.json({ ok: false, error: PASSWORD_RULE_MSG }, { status: 400 });
       }
 
       if (session.role !== 'PUSAT' && targetId !== session.id) {
@@ -77,15 +76,20 @@ export async function POST(req: Request) {
 
       const username = String(body.username || '').trim().toLowerCase();
       const nama = String(body.nama || '').trim();
-      const role = String(body.role || 'CABANG').trim().toUpperCase();
+      const rawRole = String(body.role || 'ADMIN_CABANG').trim().toUpperCase() as UserRole;
+      const role: UserRole = VALID_ROLES.includes(rawRole) ? rawRole : 'ADMIN_CABANG';
       const cabang = role === 'PUSAT' ? 'ALL' : String(body.cabang || 'PURWOKERTO').trim().toUpperCase();
-      const password = String(body.password || 'baraka123').trim();
+      const password = String(body.password || 'Baraka2026').trim();
 
-      if (!username || !nama || password.length < 4) {
+      if (!username || !nama) {
         return NextResponse.json(
-          { ok: false, error: 'Username, nama lengkap, dan password (min 4 karakter) wajib diisi.' },
+          { ok: false, error: 'Username dan nama lengkap wajib diisi.' },
           { status: 400 }
         );
+      }
+
+      if (!isStrongPassword(password)) {
+        return NextResponse.json({ ok: false, error: PASSWORD_RULE_MSG }, { status: 400 });
       }
 
       const hash = await bcrypt.hash(password, 10);
@@ -94,7 +98,10 @@ export async function POST(req: Request) {
         args: [username, hash, nama, role, cabang],
       });
 
-      return NextResponse.json({ ok: true, message: `Akun ${username} (${cabang}) berhasil dibuat.` });
+      return NextResponse.json({
+        ok: true,
+        message: `Akun ${username} (${role} - ${cabang}) berhasil dibuat.`,
+      });
     }
 
     // 3. Hapus User (Khusus Role PUSAT, tidak bisa hapus akun sendiri)
@@ -104,7 +111,10 @@ export async function POST(req: Request) {
       }
       const targetId = Number(body.userId);
       if (targetId === session.id) {
-        return NextResponse.json({ ok: false, error: 'Tidak dapat menghapus akun yang sedang login.' }, { status: 400 });
+        return NextResponse.json(
+          { ok: false, error: 'Tidak dapat menghapus akun yang sedang login.' },
+          { status: 400 }
+        );
       }
       await db.execute({ sql: `DELETE FROM users WHERE id = ?`, args: [targetId] });
       return NextResponse.json({ ok: true, message: 'Akun user berhasil dihapus.' });
