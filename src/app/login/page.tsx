@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 export default function LoginPage() {
@@ -11,11 +11,15 @@ export default function LoginPage() {
   const [captchaAnswer, setCaptchaAnswer] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const fetchedRef = useRef(false);
 
   const loadCaptcha = useCallback(async () => {
     setCaptchaAnswer('');
     try {
-      const res = await fetch('/api/auth/captcha', { cache: 'no-store' });
+      const res = await fetch(`/api/auth/captcha?t=${Date.now()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
       const data = await res.json();
       if (data.ok) setCaptchaQuestion(data.question);
     } catch {
@@ -24,6 +28,8 @@ export default function LoginPage() {
   }, []);
 
   useEffect(() => {
+    if (fetchedRef.current) return;
+    fetchedRef.current = true;
     loadCaptcha();
   }, [loadCaptcha]);
 
@@ -35,6 +41,7 @@ export default function LoginPage() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ username, password, captchaAnswer }),
       });
       const data = await res.json();
