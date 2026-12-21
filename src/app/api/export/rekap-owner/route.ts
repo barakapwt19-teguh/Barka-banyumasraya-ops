@@ -1,15 +1,16 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
-export const dynamic = 'force-dynamic';
-
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const token = searchParams.get('token') || '';
   const expectedToken = process.env.OWNER_REPORT_TOKEN || '';
 
   if (!expectedToken || token !== expectedToken) {
-    return NextResponse.json({ ok: false, error: 'Unauthorized: token tidak valid.' }, { status: 401 });
+    return NextResponse.json(
+      { ok: false, error: 'Unauthorized: token tidak valid.' },
+      { status: 401 }
+    );
   }
 
   // Default bulan berjalan (WIB) format YYYY-MM
@@ -28,7 +29,6 @@ export async function GET(req: Request) {
       payrollRes,
       distribusiRes,
     ] = await Promise.all([
-      // 1. REKAP_TERIMA (harian per cabang)
       db.execute({
         sql: `
           SELECT
@@ -49,8 +49,6 @@ export async function GET(req: Request) {
         `,
         args: [bulanLike],
       }),
-
-      // 2. REKAP_KIRIM (harian per cabang)
       db.execute({
         sql: `
           SELECT
@@ -70,8 +68,6 @@ export async function GET(req: Request) {
         `,
         args: [bulanLike],
       }),
-
-      // 3. REKAP_KAS_GUDANG (harian per cabang, jenis & kategori)
       db.execute({
         sql: `
           SELECT
@@ -88,8 +84,6 @@ export async function GET(req: Request) {
         `,
         args: [bulanLike],
       }),
-
-      // 4. REKAP_KAS_PENAMPUNG (harian per cabang_terkait, jenis & kategori)
       db.execute({
         sql: `
           SELECT
@@ -106,8 +100,6 @@ export async function GET(req: Request) {
         `,
         args: [bulanLike],
       }),
-
-      // 5. REKAP_TAGIHAN (pelunasan bulan berjalan per cabang & metode bayar)
       db.execute({
         sql: `
           SELECT
@@ -125,8 +117,6 @@ export async function GET(req: Request) {
         `,
         args: [bulanLike],
       }),
-
-      // 6. REKAP_ARMADA (biaya perawatan armada bulan berjalan per cabang & kategori)
       db.execute({
         sql: `
           SELECT
@@ -143,8 +133,6 @@ export async function GET(req: Request) {
         `,
         args: [bulanLike],
       }),
-
-      // 7. REKAP_PAYROLL (ringkasan mingguan dari gas_payroll_recap)
       db.execute({
         sql: `
           SELECT
@@ -162,8 +150,6 @@ export async function GET(req: Request) {
         `,
         args: [bulanLike],
       }),
-
-      // 8. REKAP_DISTRIBUSI_LT (performa distribusi & leadtime harian per cabang)
       db.execute({
         sql: `
           SELECT
