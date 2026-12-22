@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import BuktiBayarThermalModal from '@/components/BuktiBayarThermalModal';
 
 interface TerimaTabProps {
   activeCabang: string;
@@ -27,6 +28,7 @@ export default function TerimaTab({
   const [openPasteManifes, setOpenPasteManifes] = useState(false);
   const [rawPasteManifes, setRawPasteManifes] = useState('');
   const [searchManifes, setSearchManifes] = useState('');
+  const [openBuktiBayar, setOpenBuktiBayar] = useState(false);
 
   const loadManifes = useCallback(async () => {
     setLoadingManifes(true);
@@ -332,6 +334,13 @@ export default function TerimaTab({
               {openPasteManifes ? '✕ Tutup Form Paste' : '📦 + Input / Paste'}
             </button>
             <button
+              type="button"
+              onClick={() => setOpenBuktiBayar(true)}
+              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg cursor-pointer"
+            >
+              🧾 Bukti Bayar
+            </button>
+            <button
               onClick={loadManifes}
               className="bg-sky-700 hover:bg-sky-800 text-white font-bold px-2.5 py-1 rounded-lg text-[11px] cursor-pointer"
             >
@@ -505,6 +514,18 @@ export default function TerimaTab({
           </table>
         </div>
       </div>
+      <BuktiBayarThermalModal
+        isOpen={openBuktiBayar}
+        onClose={() => setOpenBuktiBayar(false)}
+        cabang={activeCabang}
+        items={manifesRows.map((r) => ({
+          no_resi: String(r.resi || ''),
+          penerima: String(r.penerima || ''),
+          coly: Number(r.coly ?? r.koli ?? 0),
+          tujuan_nom: Number(r.tujuan ?? r.tujuanNominal ?? r.tujuanNom ?? 0),
+          cabang: activeCabang,
+        }))}
+      />
     </>
   );
 }

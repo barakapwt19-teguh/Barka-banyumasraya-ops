@@ -68,9 +68,9 @@ export default function LoginPage() {
             BARAKA EXPRESS BANYUMAS RAYA
           </div>
           <h1 className="text-xl font-extrabold text-slate-800">
-            BARAKA Express &amp; Rekap Kas Gudang &amp; Operasional
+            Rekap Kas Gudang &amp; Operasional
           </h1>
-          <p className="text-xs text-slate-500 mt-1">Masuk menggunakan akun cabang atau pusat</p>
+          <p className="text-xs text-slate-500 mt-1">Masuk menggunakan akun masing masing</p>
         </div>
 
         {error && (

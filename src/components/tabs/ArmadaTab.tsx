@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { CABANG_LIST } from '@/lib/db';
 
 interface ArmadaTabProps {
   activeCabang: string;
@@ -21,6 +22,9 @@ export default function ArmadaTab({
   const [loadingArmada, setLoadingArmada] = useState(false);
   const [showArmadaForm, setShowArmadaForm] = useState(false);
   const [armNopol, setArmNopol] = useState('');
+  const [armCabang, setArmCabang] = useState(
+    activeCabang !== 'ALL' ? activeCabang : 'PURWOKERTO'
+  );
   const [armJenis, setArmJenis] = useState('');
   const [armKir, setArmKir] = useState('');
   const [armPajak, setArmPajak] = useState('');
@@ -96,7 +100,7 @@ export default function ArmadaTab({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        cabang: activeCabang,
+        cabang: armCabang, // <-- gunakan armCabang, bukan activeCabang
         nopol: armNopol,
         jenisKendaraan: armJenis,
         tglKir: armKir,
@@ -108,6 +112,7 @@ export default function ArmadaTab({
     const data = await res.json();
     if (data.ok) {
       notify(data.message);
+      setArmCabang(activeCabang !== 'ALL' ? activeCabang : 'PURWOKERTO');
       setArmNopol('');
       setArmJenis('');
       setArmKir('');
@@ -121,6 +126,7 @@ export default function ArmadaTab({
   }
 
   const editArmada = (a: any) => {
+    setArmCabang(a.cabang || (activeCabang !== 'ALL' ? activeCabang : 'PURWOKERTO')); // <-- ikutkan cabang asli
     setArmNopol(a.nopol || '');
     setArmJenis(a.jenisKendaraan || '');
     setArmKir(a.tglKirISO || '');
@@ -230,6 +236,7 @@ export default function ArmadaTab({
             <button
               type="button"
               onClick={() => {
+                setArmCabang(activeCabang !== 'ALL' ? activeCabang : 'PURWOKERTO');
                 setArmNopol('');
                 setArmJenis('');
                 setArmKir('');
@@ -267,8 +274,23 @@ export default function ArmadaTab({
             {showArmadaForm && (
               <form
                 onSubmit={simpanArmada}
-                className="bg-slate-50/70 rounded-lg border border-slate-200 p-3 grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end text-[11px]"
+                className="bg-slate-50/70 rounded-lg border border-slate-200 p-3 grid grid-cols-2 md:grid-cols-7 gap-2.5 items-end text-[11px]"
               >
+                <div>
+                  <label className="block font-bold mb-1">Cabang *</label>
+                  <select
+                    value={armCabang}
+                    onChange={(e) => setArmCabang(e.target.value)}
+                    className="w-full px-2 py-1.5 border bg-white rounded font-bold focus:outline-none focus:border-blue-600"
+                    required
+                  >
+                    {CABANG_LIST.map((cab) => (
+                      <option key={cab} value={cab}>
+                        {cab}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <div>
                   <label className="block font-bold mb-1">Nopol *</label>
                   <input
@@ -468,10 +490,9 @@ export default function ArmadaTab({
                   onChange={(e) => setMntKategori(e.target.value)}
                   className="w-full px-2 py-1.5 border bg-white rounded"
                 >
-                  <option value="SERVIS RUTIN">SERVIS RUTIN</option>
-                  <option value="GANTI OLI">GANTI OLI</option>
+                  <option value="SERVIS BESAR / KECIL">SERVIS BESAR / KECIL</option>                  
                   <option value="SPAREPART">SPAREPART</option>
-                  <option value="BAN / VELG">BAN / VELG</option>
+                  <option value="GANTI BAN">GANTI BAN</option>
                   <option value="BODY / LAS">BODY / LAS</option>
                   <option value="KIR">KIR (Auto +6 Bln)</option>
                   <option value="PAJAK TAHUNAN">PAJAK TAHUNAN (Auto +1 Thn)</option>
