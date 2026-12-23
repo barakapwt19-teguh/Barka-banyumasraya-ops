@@ -47,6 +47,7 @@ export async function GET(req: Request) {
     const distTglCol = pickCol(distCols, ['tanggal', 'tgl_kirim', 'tgl'], "''");
     const distResiCol = pickCol(distCols, ['no_resi', 'resi'], 'no_resi');
     const distKoliCol = pickCol(distCols, ['koli', 'coly']);
+    const distLtCol = pickCol(distCols, ['lead_time', 'leadtime'], '');
 
     // 1. WAITING LIST BARANG TERIMA (Belum Terkirim / Belum Distribusi)
     const waitSql =
@@ -127,6 +128,7 @@ export async function GET(req: Request) {
       cab === 'ALL'
         ? `SELECT d.${distTglCol} AS tanggal,
                   m.${mtTglCol} AS tgl_masuk,
+                  ${distLtCol ? `d.${distLtCol}` : 'NULL'} AS lead_time,
                   COALESCE(NULLIF(m.${mtColyCol}, 0), ${distKoliCol !== '0' ? `d.${distKoliCol}` : '0'}, 0) AS coly,
                   ${mtKgCol !== '0' ? `m.${mtKgCol}` : '0'} AS kg,
                   ${mtM3Col !== '0' ? `m.${mtM3Col}` : '0'} AS m3
@@ -135,6 +137,7 @@ export async function GET(req: Request) {
            WHERE d.${distTglCol} = ?`
         : `SELECT d.${distTglCol} AS tanggal,
                   m.${mtTglCol} AS tgl_masuk,
+                  ${distLtCol ? `d.${distLtCol}` : 'NULL'} AS lead_time,
                   COALESCE(NULLIF(m.${mtColyCol}, 0), ${distKoliCol !== '0' ? `d.${distKoliCol}` : '0'}, 0) AS coly,
                   ${mtKgCol !== '0' ? `m.${mtKgCol}` : '0'} AS kg,
                   ${mtM3Col !== '0' ? `m.${mtM3Col}` : '0'} AS m3
@@ -156,7 +159,19 @@ export async function GET(req: Request) {
       distTodayColy += Number(r.coly || 0);
       distTodayKg += Number(r.kg || 0);
       distTodayM3 += Number(r.m3 || 0);
-      const lt = hitungLeadTimeHari(String(r.tgl_masuk || r.tanggal || ''), String(r.tanggal || ''));
+
+      const rawLt = r.lead_time;
+      const hasLt =
+        rawLt !== null &&
+        rawLt !== undefined &&
+        String(rawLt).trim() !== '' &&
+        !isNaN(Number(rawLt)) &&
+        Number(rawLt) >= 0;
+
+      const lt = hasLt
+        ? Number(rawLt)
+        : hitungLeadTimeHari(String(r.tgl_masuk || r.tanggal || ''), String(r.tanggal || ''));
+
       if (lt <= 3) distTodayOnTime += 1;
     });
 
@@ -191,6 +206,7 @@ export async function GET(req: Request) {
       cab === 'ALL'
         ? `SELECT d.${distTglCol} AS tanggal,
                   m.${mtTglCol} AS tgl_masuk,
+                  ${distLtCol ? `d.${distLtCol}` : 'NULL'} AS lead_time,
                   COALESCE(NULLIF(m.${mtColyCol}, 0), ${distKoliCol !== '0' ? `d.${distKoliCol}` : '0'}, 0) AS coly,
                   ${mtKgCol !== '0' ? `m.${mtKgCol}` : '0'} AS kg,
                   ${mtM3Col !== '0' ? `m.${mtM3Col}` : '0'} AS m3
@@ -199,6 +215,7 @@ export async function GET(req: Request) {
            WHERE ${whereDateClause}`
         : `SELECT d.${distTglCol} AS tanggal,
                   m.${mtTglCol} AS tgl_masuk,
+                  ${distLtCol ? `d.${distLtCol}` : 'NULL'} AS lead_time,
                   COALESCE(NULLIF(m.${mtColyCol}, 0), ${distKoliCol !== '0' ? `d.${distKoliCol}` : '0'}, 0) AS coly,
                   ${mtKgCol !== '0' ? `m.${mtKgCol}` : '0'} AS kg,
                   ${mtM3Col !== '0' ? `m.${mtM3Col}` : '0'} AS m3
@@ -227,9 +244,20 @@ export async function GET(req: Request) {
       totalTerkirimBulan += 1;
       const tglMasuk = String(r.tgl_masuk || r.tanggal || '');
       const tglKirim = String(r.tanggal || '');
-      const lt = hitungLeadTimeHari(tglMasuk, tglKirim);
 
-      if (tglMasuk && tglKirim) {
+      const rawLt = r.lead_time;
+      const hasLt =
+        rawLt !== null &&
+        rawLt !== undefined &&
+        String(rawLt).trim() !== '' &&
+        !isNaN(Number(rawLt)) &&
+        Number(rawLt) >= 0;
+
+      const lt = hasLt
+        ? Number(rawLt)
+        : hitungLeadTimeHari(tglMasuk, tglKirim);
+
+      if (hasLt || (tglMasuk && tglKirim)) {
         totalHariLt += Math.max(0, lt);
         countLtValid += 1;
       }

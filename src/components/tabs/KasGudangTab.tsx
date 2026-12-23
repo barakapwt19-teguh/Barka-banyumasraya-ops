@@ -58,6 +58,7 @@ export default function KasGudangTab({
       totalSetoran: 0,
       lokalanTunai: 0,
       tagihanMasuk: 0,
+      tagihanMasukTransfer: 0,
       tagihanDistKirim: 0,
       setorCash: 0,
       setorTransfer: 0,
@@ -192,6 +193,7 @@ export default function KasGudangTab({
       d.lb !== 0 ||
       d.lokalanTunai !== 0 ||
       d.tagihanMasuk !== 0 ||
+      (d.tagihanMasukTransfer || 0) !== 0 || // <-- tambah ini
       d.tagihanDistKirim !== 0 ||
       d.setorCash !== 0 ||
       d.setorTransfer !== 0 ||
@@ -454,7 +456,22 @@ export default function KasGudangTab({
                           {fmtDash(d.lokalanTunai)}
                         </td>
                         <td className="py-1 px-2 text-right border border-slate-200">
-                          {fmtDash(d.tagihanMasuk)}
+                          {Number(d.tagihanMasuk || 0) > 0 || Number(d.tagihanMasukTransfer || 0) > 0 ? (
+                            <div className="leading-tight">
+                              {Number(d.tagihanMasuk || 0) > 0 && (
+                                <div className="text-slate-900">
+                                  {Number(d.tagihanMasuk).toLocaleString('id-ID')}
+                                </div>
+                              )}
+                              {Number(d.tagihanMasukTransfer || 0) > 0 && (
+                                <div className="text-[10px] font-bold text-indigo-700">
+                                  TF: {Number(d.tagihanMasukTransfer).toLocaleString('id-ID')}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            '-'
+                          )}
                         </td>
                         <td className="py-1 px-2 text-right border border-slate-200 font-semibold text-rose-600">
                           {fmtDash(d.tagihanDistKirim)}
@@ -515,7 +532,22 @@ export default function KasGudangTab({
                       {fmtDash(rt.lokalanTunai)}
                     </td>
                     <td className="py-1.5 px-2 text-right border border-slate-300">
-                      {fmtDash(rt.tagihanMasuk)}
+                      {Number(rt.tagihanMasuk || 0) > 0 || Number(rt.tagihanMasukTransfer || 0) > 0 ? (
+                        <div className="leading-tight">
+                          {Number(rt.tagihanMasuk || 0) > 0 && (
+                            <div className="text-slate-950">
+                              {Number(rt.tagihanMasuk).toLocaleString('id-ID')}
+                            </div>
+                          )}
+                          {Number(rt.tagihanMasukTransfer || 0) > 0 && (
+                            <div className="text-[10px] font-bold text-indigo-700">
+                              TF: {Number(rt.tagihanMasukTransfer).toLocaleString('id-ID')}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        '-'
+                      )}
                     </td>
                     <td className="py-1.5 px-2 text-right border border-slate-300 text-rose-700">
                       {fmtDash(rt.tagihanDistKirim)}

@@ -116,6 +116,7 @@ export async function GET(req: Request) {
         totalSetoran: number;
         lokalanTunai: number;
         tagihanMasuk: number;
+        tagihanMasukTransfer: number; // <-- tambah ini
         tagihanDistKirim: number;
         setorCash: number;
         setorTransfer: number;
@@ -134,6 +135,7 @@ export async function GET(req: Request) {
         totalSetoran: 0,
         lokalanTunai: 0,
         tagihanMasuk: 0,
+        tagihanMasukTransfer: 0, // <-- tambah ini
         tagihanDistKirim: 0,
         setorCash: 0,
         setorTransfer: 0,
@@ -199,6 +201,7 @@ export async function GET(req: Request) {
 
     // C. Akumulasi Pelunasan Tagihan
     let tagihanMasukCash = 0;
+    let tagihanMasukTransfer = 0;
     for (const r of lunasRes.rows) {
       const rowCab = String(r.cabang || '').trim().toUpperCase();
       const isPwt = rowCab === 'PURWOKERTO';
@@ -207,9 +210,14 @@ export async function GET(req: Request) {
       const metode = String(r.metode_bayar || 'TUNAI').toUpperCase();
 
       if (metode === 'TRANSFER') {
-        if (isPwt) transferMasukOwnerPwt += nom;
-        else transferMasukAdminCabang += nom;
-        if (recapMap[tgl]) recapMap[tgl].setorTransfer += nom;
+        tagihanMasukTransfer += nom;
+        if (isPwt) {
+          transferMasukOwnerPwt += nom;
+          if (recapMap[tgl]) recapMap[tgl].setorTransfer += nom;
+        } else {
+          transferMasukAdminCabang += nom;
+          if (recapMap[tgl]) recapMap[tgl].tagihanMasukTransfer += nom;
+        }
       } else {
         tagihanMasukCash += nom;
         if (recapMap[tgl]) recapMap[tgl].tagihanMasuk += nom;
@@ -260,6 +268,7 @@ export async function GET(req: Request) {
         totalSetoran: acc.totalSetoran + d.totalSetoran,
         lokalanTunai: acc.lokalanTunai + d.lokalanTunai,
         tagihanMasuk: acc.tagihanMasuk + d.tagihanMasuk,
+        tagihanMasukTransfer: acc.tagihanMasukTransfer + d.tagihanMasukTransfer, // <-- tambah ini
         tagihanDistKirim: acc.tagihanDistKirim + d.tagihanDistKirim,
         setorCash: acc.setorCash + d.setorCash,
         setorTransfer: acc.setorTransfer + d.setorTransfer,
@@ -271,6 +280,7 @@ export async function GET(req: Request) {
         totalSetoran: 0,
         lokalanTunai: 0,
         tagihanMasuk: 0,
+        tagihanMasukTransfer: 0, // <-- tambah ini
         tagihanDistKirim: 0,
         setorCash: 0,
         setorTransfer: 0,
@@ -288,6 +298,7 @@ export async function GET(req: Request) {
         setoranDistribusi,
         tunaiBarangKirim,
         tagihanMasukCash,
+        tagihanMasukTransfer,
         totalSetorCash,
         totalBiayaOperasionalGajiKasbon,
         totalKasKeluarCash,

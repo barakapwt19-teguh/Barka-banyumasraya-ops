@@ -113,7 +113,7 @@ export default function KirimTab({
         const tujuanNom = c[10] || '0';
         const va = c[11] || '0';
         const bayar = (ov.bayar !== undefined ? ov.bayar : c[12] || '').toUpperCase();
-        const ket = ov.ket !== undefined ? ov.ket : c[13] || '';
+        const ket = ov.ket !== undefined ? ov.ket : c[14] || '';
 
         const numPartai = parseNum(partai);
         const numKg = Number(String(kg).replace(/\./g, '').replace(',', '.')) || 0;
@@ -334,285 +334,302 @@ export default function KirimTab({
         </div>
       </div>
 
-      {openPasteKirim && (
-        <div className="p-3 bg-slate-50 border border-slate-300 rounded-lg space-y-2 shrink-0">
-          <p className="text-[11px] text-slate-600">
-            Urutan 14 kolom Excel:{' '}
-            <code>
-              Tgl Brg | Tgl Brkt | Pengirim | No Resi | Penerima | Tujuan | Partai | Kg | M3 | Tunai | Tujuan Nom | VA | Bayar | Ket
-            </code>
-          </p>
-          <textarea
-            rows={5}
-            value={rawPasteKirim}
-            onChange={(e) => {
-              setRawPasteKirim(e.target.value);
-              setKirimOverrides({});
-            }}
-            placeholder="Tempel (Ctrl+V) baris barang kirim dari Excel di sini..."
-            className="w-full p-2 border border-slate-300 rounded font-mono text-[11px] bg-white"
-          />
+      {/* Area Scrollable: Form Paste + Pratinjau + Tabel Data Barang Kirim */}
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
+        {openPasteKirim && (
+          <div className="p-3 bg-slate-50 border border-slate-300 rounded-lg space-y-2">
+            <p className="text-[11px] text-slate-600">
+              Urutan 14 kolom Excel:{' '}
+              <code>
+                Tgl Brg | Tgl Brkt | Pengirim | No Resi | Penerima | Tujuan | Partai | Kg | M3 | Tunai | Tujuan Nom | VA | Bayar | Ket
+              </code>
+            </p>
+            <textarea
+              rows={4}
+              value={rawPasteKirim}
+              onChange={(e) => {
+                const val = e.target.value;
+                setRawPasteKirim(val);
+                if (!val.trim()) setKirimOverrides({});
+              }}
+              placeholder="Tempel (Ctrl+V) baris barang kirim dari Excel di sini..."
+              className="w-full p-2 border border-slate-300 rounded font-mono text-[11px] bg-white"
+            />
 
-          {parsedKirim.length > 0 && (() => {
-            const invalidKirimCount = parsedKirim.filter((p) => !p.isValid).length;
-            const hasInvalidKirim = invalidKirimCount > 0;
-            const sumPartai = parsedKirim.reduce((s, p) => s + parseNum(p.partai), 0);
-            const sumTunai = parsedKirim.reduce((s, p) => s + parseNum(p.tunai), 0);
-            const sumTujuan = parsedKirim.reduce((s, p) => s + parseNum(p.tujuanNom), 0);
-            const sumVa = parsedKirim.reduce((s, p) => s + parseNum(p.va), 0);
+            {parsedKirim.length > 0 && (() => {
+              const invalidKirimCount = parsedKirim.filter((p) => !p.isValid).length;
+              const hasInvalidKirim = invalidKirimCount > 0;
+              const sumPartai = parsedKirim.reduce((s, p) => s + parseNum(p.partai), 0);
+              const sumTunai = parsedKirim.reduce((s, p) => s + parseNum(p.tunai), 0);
+              const sumTujuan = parsedKirim.reduce((s, p) => s + parseNum(p.tujuanNom), 0);
+              const sumVa = parsedKirim.reduce((s, p) => s + parseNum(p.va), 0);
 
-            return (
-              <div className="space-y-2 pt-1">
-                <div className="flex flex-wrap items-center gap-3 px-3 py-2 bg-sky-100/80 border border-sky-300 rounded text-[11px] text-slate-800">
-                  <span className="font-extrabold text-sky-950">📊 Kroscek Hasil Paste:</span>
-                  <span>
-                    Total Resi: <b>{parsedKirim.length}</b>
-                  </span>
-                  <span>
-                    Partai: <b>{sumPartai}</b>
-                  </span>
-                  <span>
-                    Tunai: <b className="text-emerald-800">{fmtRp(sumTunai)}</b>
-                  </span>
-                  <span>
-                    Tujuan: <b className="text-purple-800">{fmtRp(sumTujuan)}</b>
-                  </span>
-                  <span>
-                    VA: <b className="text-indigo-800">{fmtRp(sumVa)}</b>
-                  </span>
-                </div>
-
-                <div className="max-h-72 overflow-auto border border-slate-300 rounded bg-white">
-                  <table className="w-full text-[11px] border-collapse whitespace-nowrap">
-                    <thead className="bg-slate-800 text-white sticky top-0 z-10">
-                      <tr>
-                        <th className="p-1.5 text-center">Brs</th>
-                        <th className="p-1.5 text-left">Status Validasi</th>
-                        <th className="p-1.5 text-left">Tgl Brg</th>
-                        <th className="p-1.5 text-left">No. Resi</th>
-                        <th className="p-1.5 text-left">Pengirim</th>
-                        <th className="p-1.5 text-left">Penerima</th>
-                        <th className="p-1.5 text-center">Tujuan</th>
-                        <th className="p-1.5 text-center">Coly</th>
-                        <th className="p-1.5 text-right">Kg</th>
-                        <th className="p-1.5 text-right">M3</th>
-                        <th className="p-1.5 text-right">Tunai</th>
-                        <th className="p-1.5 text-right">Tujuan</th>
-                        <th className="p-1.5 text-right">VA</th>
-                        <th className="p-1.5 text-center">Bayar (Wajib Tunai)</th>
-                        <th className="p-1.5 text-left">Keterangan</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {parsedKirim.map((p) => (
-                        <tr
-                          key={p.rowNum}
-                          className={
-                            p.isValid ? 'bg-white hover:bg-slate-50' : 'bg-rose-50 text-rose-900'
-                          }
-                        >
-                          <td className="p-1 text-center font-bold">{p.rowNum}</td>
-                          <td className="p-1 font-bold">
-                            {p.isValid ? (
-                              <span className="text-emerald-700">✅ SIAP</span>
-                            ) : (
-                              <span className="text-rose-700">❌ {p.errorMsg}</span>
-                            )}
-                          </td>
-                          <td className="p-1">{p.tglBrg || '-'}</td>
-                          <td className="p-1 font-bold text-blue-900">{p.resi || '-'}</td>
-                          <td className="p-1">{p.pengirim || '-'}</td>
-                          <td className="p-1">{p.penerima || '-'}</td>
-                          <td className="p-1 text-center font-semibold">{p.tujuan || '-'}</td>
-                          <td className="p-1 text-center">{p.partai}</td>
-                          <td className="p-1 text-right">{p.kg}</td>
-                          <td className="p-1 text-right">{p.m3}</td>
-                          <td className="p-1 text-right font-semibold">{p.tunai}</td>
-                          <td className="p-1 text-right">{p.tujuanNom}</td>
-                          <td className="p-1 text-right">{p.va}</td>
-                          <td className="p-1 text-center">
-                            <select
-                              value={p.bayar}
-                              onChange={(e) =>
-                                setKirimOverrides((prev) => ({
-                                  ...prev,
-                                  [p.rowNum - 1]: {
-                                    ...prev[p.rowNum - 1],
-                                    bayar: e.target.value,
-                                  },
-                                }))
-                              }
-                              className={`px-1 py-0.5 border rounded text-[11px] font-bold focus:outline-none ${
-                                p.numTunai > 0 && !p.bayar
-                                  ? 'border-rose-500 bg-rose-100 text-rose-900'
-                                  : 'border-slate-300 bg-white text-slate-800'
-                              }`}
-                            >
-                              <option value="">{p.numTunai > 0 ? '-- WAJIB --' : '-'}</option>
-                              <option value="LUNAS">LUNAS</option>
-                              <option value="TAGIHAN">TAGIHAN</option>
-                              <option value="TRANSFER">TRANSFER</option>
-                            </select>
-                          </td>
-                          <td className="p-1">
-                            <input
-                              type="text"
-                              value={p.ket}
-                              onChange={(e) =>
-                                setKirimOverrides((prev) => ({
-                                  ...prev,
-                                  [p.rowNum - 1]: {
-                                    ...prev[p.rowNum - 1],
-                                    ket: e.target.value,
-                                  },
-                                }))
-                              }
-                              placeholder="Keterangan..."
-                              className="w-32 px-1.5 py-0.5 border border-slate-300 rounded bg-white text-slate-800 focus:outline-none focus:border-sky-600"
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
-                  <div className="text-xs font-bold">
-                    {hasInvalidKirim ? (
-                      <span className="text-rose-700">
-                        ⛔ Ditemukan {invalidKirimCount} baris belum valid/dobel. Perbaiki dulu sebelum menyimpan.
-                      </span>
-                    ) : (
-                      <span className="text-emerald-700">
-                        ✅ Siap simpan {parsedKirim.length} resi Barang Kirim
-                      </span>
-                    )}
+              return (
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-3 px-3 py-2 bg-sky-100/80 border border-sky-300 rounded text-[11px] text-slate-800">
+                    <span className="font-extrabold text-sky-950">📊 Kroscek Hasil Paste:</span>
+                    <span>
+                      Total Resi: <b>{parsedKirim.length}</b>
+                    </span>
+                    <span>
+                      Partai: <b>{sumPartai}</b>
+                    </span>
+                    <span>
+                      Tunai: <b className="text-emerald-800">{fmtRp(sumTunai)}</b>
+                    </span>
+                    <span>
+                      Tujuan: <b className="text-purple-800">{fmtRp(sumTujuan)}</b>
+                    </span>
+                    <span>
+                      VA: <b className="text-indigo-800">{fmtRp(sumVa)}</b>
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    disabled={hasInvalidKirim || loadingKirim}
-                    onClick={simpanKirim}
-                    className={`text-white font-bold px-4 py-1.5 rounded text-xs shadow cursor-pointer ${
-                      hasInvalidKirim || loadingKirim
-                        ? 'bg-slate-400 cursor-not-allowed'
-                        : 'bg-emerald-700 hover:bg-emerald-800'
-                    }`}
-                  >
-                    {loadingKirim
-                      ? 'Menyimpan...'
-                      : hasInvalidKirim
-                      ? '🔒 Tombol Simpan Terkunci'
-                      : `💾 Simpan Barang Kirim (${parsedKirim.length} Resi)`}
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
-        </div>
-      )}
 
-      {/* Tabel Data Barang Kirim Tersimpan */}
-      <div className="overflow-auto flex-1 min-h-0 w-full border border-slate-200 rounded-lg">
-        <table className="w-full text-[11px] leading-tight border-collapse whitespace-nowrap">
-          <thead className="bg-blue-950 text-white sticky top-0 z-10">
-            <tr>
-              <th className="py-1.5 px-1.5 text-left">Tgl Barang</th>
-              <th className="py-1.5 px-1.5 text-left">No. Resi</th>
-              <th className="py-1.5 px-1.5 text-left max-w-[130px]">Pengirim</th>
-              <th className="py-1.5 px-1.5 text-left max-w-[140px]">Penerima</th>
-              <th className="py-1.5 px-1 text-center">Tjn</th>
-              <th className="py-1.5 px-1 text-center">Coly</th>
-              <th className="py-1.5 px-1 text-right">Kg</th>
-              <th className="py-1.5 px-1 text-right">M3</th>
-              <th className="py-1.5 px-1.5 text-right bg-teal-900/70">Fee Kirim</th>
-              <th className="py-1.5 px-1.5 text-right">Tunai</th>
-              <th className="py-1.5 px-1.5 text-right">Tujuan</th>
-              <th className="py-1.5 px-1.5 text-right">VA</th>
-              <th className="py-1.5 px-1 text-center">Bayar</th>
-              <th className="py-1.5 px-1.5 text-left max-w-[110px]">Ket</th>
-              <th className="py-1.5 px-1 text-center">Aksi</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {loadingKirim ? (
-              <tr>
-                <td colSpan={15} className="p-4 text-center text-slate-500">
-                  Memuat data barang kirim...
-                </td>
-              </tr>
-            ) : kirimRows.length === 0 ? (
-              <tr>
-                <td colSpan={15} className="p-4 text-center text-slate-500">
-                  Belum ada data barang kirim pada filter tersebut.
-                </td>
-              </tr>
-            ) : (
-              kirimRows.map((r) => {
-                const ketText = r.keterangan || r.ket || '-';
-                return (
-                  <tr key={r.id} className="hover:bg-sky-50/70">
-                    <td className="py-1 px-1.5 font-medium">
-                      {r.tglBarang || r.tglBerangkat || '-'}
-                    </td>
-                    <td className="py-1 px-1.5 font-bold text-blue-900">{r.resi}</td>
-                    <td title={r.pengirim} className="py-1 px-1.5 max-w-[130px] truncate">
-                      {r.pengirim}
-                    </td>
-                    <td title={r.penerima} className="py-1 px-1.5 max-w-[140px] truncate">
-                      {r.penerima}
-                    </td>
-                    <td className="py-1 px-1 text-center font-semibold">{r.tujuan}</td>
-                    <td className="py-1 px-1 text-center">{r.coly ?? r.partai}</td>
-                    <td className="py-1 px-1 text-right">{r.kg}</td>
-                    <td className="py-1 px-1 text-right">{r.m3}</td>
-                    <td className="py-1 px-1.5 text-right font-bold text-teal-800 bg-teal-50/40">
-                      {fmtRp(
-                        r.feeKirim ??
-                          Math.round(((Number(r.kg) || 0) + (Number(r.m3) || 0) * 250) * 2350 * 0.15)
-                      )}
-                    </td>
-                    <td className="py-1 px-1.5 text-right font-semibold">{fmtRp(r.tunai)}</td>
-                    <td className="py-1 px-1.5 text-right">{fmtRp(r.tujuanNom)}</td>
-                    <td className="py-1 px-1.5 text-right">{fmtRp(r.va)}</td>
-                    <td className="py-1 px-1 text-center">
-                      {r.bayar ? (
-                        <span
-                          className={`px-1 py-0.5 rounded text-[9px] font-bold ${
-                            r.bayar === 'LUNAS'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : r.bayar === 'TAGIHAN'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-sky-100 text-sky-800'
-                          }`}
-                        >
-                          {r.bayar}
+                  <div className="max-h-72 overflow-y-auto overflow-x-auto border border-slate-300 rounded bg-white">
+                    <table className="w-full text-[10px] leading-tight border-collapse">
+                      <thead className="bg-slate-800 text-white sticky top-0 z-10">
+                        <tr>
+                          <th className="px-1 py-1.5 text-center whitespace-nowrap">Brs</th>
+                          <th className="px-1 py-1.5 text-left whitespace-nowrap">Status</th>
+                          <th className="px-1 py-1.5 text-left whitespace-nowrap">Tgl</th>
+                          <th className="px-1 py-1.5 text-left whitespace-nowrap">No. Resi</th>
+                          <th className="px-1 py-1.5 text-left">Pengirim</th>
+                          <th className="px-1 py-1.5 text-left">Penerima</th>
+                          <th className="px-1 py-1.5 text-center whitespace-nowrap">Tuj</th>
+                          <th className="px-1 py-1.5 text-center whitespace-nowrap">Coly</th>
+                          <th className="px-1 py-1.5 text-right whitespace-nowrap">Kg</th>
+                          <th className="px-1 py-1.5 text-right whitespace-nowrap">M3</th>
+                          <th className="px-1 py-1.5 text-right whitespace-nowrap">Tunai</th>
+                          <th className="px-1 py-1.5 text-right whitespace-nowrap">Tujuan</th>
+                          <th className="px-1 py-1.5 text-right whitespace-nowrap">VA</th>
+                          <th className="px-1 py-1.5 text-center whitespace-nowrap">Bayar</th>
+                          <th className="px-1 py-1.5 text-left whitespace-nowrap">Ket</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {parsedKirim.map((p) => (
+                          <tr
+                            key={p.rowNum}
+                            className={
+                              p.isValid ? 'bg-white hover:bg-slate-50' : 'bg-rose-50 text-rose-900'
+                            }
+                          >
+                            <td className="px-1 py-1 text-center font-bold whitespace-nowrap">{p.rowNum}</td>
+                            <td
+                              className="px-1 py-1 font-bold max-w-[115px] truncate"
+                              title={p.isValid ? 'SIAP' : p.errorMsg}
+                            >
+                              {p.isValid ? (
+                                <span className="text-emerald-700">✅ SIAP</span>
+                              ) : (
+                                <span className="text-rose-700">❌ {p.errorMsg}</span>
+                              )}
+                            </td>
+                            <td className="px-1 py-1 whitespace-nowrap">{p.tglBrg || '-'}</td>
+                            <td className="px-1 py-1 font-bold text-blue-900 whitespace-nowrap">{p.resi || '-'}</td>
+                            <td
+                              className="px-1 py-1 max-w-[95px] truncate"
+                              title={p.pengirim || '-'}
+                            >
+                              {p.pengirim || '-'}
+                            </td>
+                            <td
+                              className="px-1 py-1 max-w-[100px] truncate"
+                              title={p.penerima || '-'}
+                            >
+                              {p.penerima || '-'}
+                            </td>
+                            <td className="px-1 py-1 text-center font-semibold whitespace-nowrap">{p.tujuan || '-'}</td>
+                            <td className="px-1 py-1 text-center whitespace-nowrap">{p.partai}</td>
+                            <td className="px-1 py-1 text-right whitespace-nowrap">{p.kg}</td>
+                            <td className="px-1 py-1 text-right whitespace-nowrap">{p.m3}</td>
+                            <td className="px-1 py-1 text-right font-semibold whitespace-nowrap">{p.tunai}</td>
+                            <td className="px-1 py-1 text-right whitespace-nowrap">{p.tujuanNom}</td>
+                            <td className="px-1 py-1 text-right whitespace-nowrap">{p.va}</td>
+                            <td className="px-1 py-1 text-center whitespace-nowrap">
+                              <select
+                                value={p.bayar}
+                                onChange={(e) =>
+                                  setKirimOverrides((prev) => ({
+                                    ...prev,
+                                    [p.rowNum - 1]: {
+                                      ...prev[p.rowNum - 1],
+                                      bayar: e.target.value,
+                                    },
+                                  }))
+                                }
+                                className={`px-0.5 py-0.5 border rounded text-[10px] font-bold focus:outline-none ${
+                                  p.numTunai > 0 && !p.bayar
+                                    ? 'border-rose-500 bg-rose-100 text-rose-900'
+                                    : 'border-slate-300 bg-white text-slate-800'
+                                }`}
+                              >
+                                <option value="">{p.numTunai > 0 ? '-- WAJIB --' : '-'}</option>
+                                <option value="LUNAS">LUNAS</option>
+                                <option value="TAGIHAN">TAGIHAN</option>
+                                <option value="TRANSFER">TRANSFER</option>
+                              </select>
+                            </td>
+                            <td className="px-1 py-1 whitespace-nowrap">
+                              <input
+                                type="text"
+                                value={p.ket}
+                                onChange={(e) =>
+                                  setKirimOverrides((prev) => ({
+                                    ...prev,
+                                    [p.rowNum - 1]: {
+                                      ...prev[p.rowNum - 1],
+                                      ket: e.target.value,
+                                    },
+                                  }))
+                                }
+                                placeholder="Ket..."
+                                className="w-20 px-1 py-0.5 border border-slate-300 rounded bg-white text-[10px] text-slate-800 focus:outline-none focus:border-sky-600"
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
+                    <div className="text-xs font-bold">
+                      {hasInvalidKirim ? (
+                        <span className="text-rose-700">
+                          ⛔ Ditemukan {invalidKirimCount} baris belum valid/dobel. Perbaiki dulu sebelum menyimpan.
                         </span>
                       ) : (
-                        '-'
+                        <span className="text-emerald-700">
+                          ✅ Siap simpan {parsedKirim.length} resi Barang Kirim
+                        </span>
                       )}
-                    </td>
-                    <td
-                      title={ketText}
-                      className="py-1 px-1.5 max-w-[110px] truncate text-slate-600"
+                    </div>
+                    <button
+                      type="button"
+                      disabled={hasInvalidKirim || loadingKirim}
+                      onClick={simpanKirim}
+                      className={`text-white font-bold px-4 py-1.5 rounded text-xs shadow cursor-pointer ${
+                        hasInvalidKirim || loadingKirim
+                          ? 'bg-slate-400 cursor-not-allowed'
+                          : 'bg-emerald-700 hover:bg-emerald-800'
+                      }`}
                     >
-                      {ketText}
-                    </td>
-                    <td className="py-1 px-1 text-center">
-                      <button
-                        type="button"
-                        onClick={() => setEditKirimItem({ ...r })}
-                        className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[10px] cursor-pointer"
+                      {loadingKirim
+                        ? 'Menyimpan...'
+                        : hasInvalidKirim
+                        ? '🔒 Tombol Simpan Terkunci'
+                        : `💾 Simpan Barang Kirim (${parsedKirim.length} Resi)`}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* Tabel Data Barang Kirim Tersimpan */}
+        <div className="overflow-x-auto w-full border border-slate-200 rounded-lg">
+          <table className="w-full text-[11px] leading-tight border-collapse whitespace-nowrap">
+            <thead className="bg-blue-950 text-white sticky top-0 z-10">
+              <tr>
+                <th className="py-1.5 px-1.5 text-left">Tgl Barang</th>
+                <th className="py-1.5 px-1.5 text-left">No. Resi</th>
+                <th className="py-1.5 px-1.5 text-left max-w-[130px]">Pengirim</th>
+                <th className="py-1.5 px-1.5 text-left max-w-[140px]">Penerima</th>
+                <th className="py-1.5 px-1 text-center">Tjn</th>
+                <th className="py-1.5 px-1 text-center">Coly</th>
+                <th className="py-1.5 px-1 text-right">Kg</th>
+                <th className="py-1.5 px-1 text-right">M3</th>
+                <th className="py-1.5 px-1.5 text-right bg-teal-900/70">Fee Kirim</th>
+                <th className="py-1.5 px-1.5 text-right">Tunai</th>
+                <th className="py-1.5 px-1.5 text-right">Tujuan</th>
+                <th className="py-1.5 px-1.5 text-right">VA</th>
+                <th className="py-1.5 px-1 text-center">Bayar</th>
+                <th className="py-1.5 px-1.5 text-left max-w-[110px]">Ket</th>
+                <th className="py-1.5 px-1 text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {loadingKirim ? (
+                <tr>
+                  <td colSpan={15} className="p-4 text-center text-slate-500">
+                    Memuat data barang kirim...
+                  </td>
+                </tr>
+              ) : kirimRows.length === 0 ? (
+                <tr>
+                  <td colSpan={15} className="p-4 text-center text-slate-500">
+                    Belum ada data barang kirim pada filter tersebut.
+                  </td>
+                </tr>
+              ) : (
+                kirimRows.map((r) => {
+                  const ketText = r.keterangan || r.ket || '-';
+                  return (
+                    <tr key={r.id} className="hover:bg-sky-50/70">
+                      <td className="py-1 px-1.5 font-medium">
+                        {r.tglBarang || r.tglBerangkat || '-'}
+                      </td>
+                      <td className="py-1 px-1.5 font-bold text-blue-900">{r.resi}</td>
+                      <td title={r.pengirim} className="py-1 px-1.5 max-w-[130px] truncate">
+                        {r.pengirim}
+                      </td>
+                      <td title={r.penerima} className="py-1 px-1.5 max-w-[140px] truncate">
+                        {r.penerima}
+                      </td>
+                      <td className="py-1 px-1 text-center font-semibold">{r.tujuan}</td>
+                      <td className="py-1 px-1 text-center">{r.coly ?? r.partai}</td>
+                      <td className="py-1 px-1 text-right">{r.kg}</td>
+                      <td className="py-1 px-1 text-right">{r.m3}</td>
+                      <td className="py-1 px-1.5 text-right font-bold text-teal-800 bg-teal-50/40">
+                        {fmtRp(
+                          r.feeKirim ??
+                            Math.round(((Number(r.kg) || 0) + (Number(r.m3) || 0) * 250) * 2350 * 0.15)
+                        )}
+                      </td>
+                      <td className="py-1 px-1.5 text-right font-semibold">{fmtRp(r.tunai)}</td>
+                      <td className="py-1 px-1.5 text-right">{fmtRp(r.tujuanNom)}</td>
+                      <td className="py-1 px-1.5 text-right">{fmtRp(r.va)}</td>
+                      <td className="py-1 px-1 text-center">
+                        {r.bayar ? (
+                          <span
+                            className={`px-1 py-0.5 rounded text-[9px] font-bold ${
+                              r.bayar === 'LUNAS'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : r.bayar === 'TAGIHAN'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-sky-100 text-sky-800'
+                            }`}
+                          >
+                            {r.bayar}
+                          </span>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                      <td
+                        title={ketText}
+                        className="py-1 px-1.5 max-w-[110px] truncate text-slate-600"
                       >
-                        ✏️ Edit
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                        {ketText}
+                      </td>
+                      <td className="py-1 px-1 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setEditKirimItem({ ...r })}
+                          className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[10px] cursor-pointer"
+                        >
+                          ✏️ Edit
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Bar Paginasi Barang Kirim */}
