@@ -71,7 +71,19 @@ export async function GET(req: Request) {
 
     const resi = String(r.no_resi || '');
     const hasManifes = Boolean(tglMasukISO);
-    const ltHitung = hasManifes ? hitungLeadTimeHari(tglMasukISO, tglKirimISO) : Number(r.lead_time || 1);
+    const rawLtInput = r.lead_time;
+    const hasLtInput =
+      rawLtInput !== null &&
+      rawLtInput !== undefined &&
+      String(rawLtInput).trim() !== '' &&
+      !isNaN(Number(rawLtInput)) &&
+      Number(rawLtInput) >= 0;
+
+    const ltHitung = hasLtInput
+      ? Number(rawLtInput)
+      : hasManifes
+        ? hitungLeadTimeHari(tglMasukISO, tglKirimISO)
+        : 1;
     const pctFee = hasManifes ? Math.round(getPersenFeeLeadTime(ltHitung) * 100) : 0;
     const feeTerima = hasManifes
       ? hitungFeeBarangTerima(Number(r.kg || 0), Number(r.m3 || 0), ltHitung, resi)
@@ -311,7 +323,8 @@ export async function POST(req: Request) {
     for (const it of items) {
       const resi = String(it.resi || '').trim().toUpperCase();
       const bayarVal = String(it.bayar || '').trim().toUpperCase();
-      if (!['LUNAS', 'TAGIHAN', 'TRANSFER'].includes(bayarVal)) {
+      const tujuanNomVal = parseNum(it.tujuanNom);
+      if (tujuanNomVal > 0 && !['LUNAS', 'TAGIHAN', 'TRANSFER'].includes(bayarVal)) {
         invalidBayar.push(resi);
       }
     }
@@ -341,7 +354,7 @@ export async function POST(req: Request) {
 
     const existingMap = new Map<string, any>(
       existingRes.rows.map((r) => [String(r.no_resi || '').trim().toUpperCase(), r])
-    );
+    );    
 
     const missingResis: any[] = [];
     for (const it of items) {
@@ -358,9 +371,7 @@ export async function POST(req: Request) {
         lc &&
         normalizeDateISO(lc.tglMasuk) !== '' &&
         (parseNum(lc.kg) > 0 || parseNum(lc.m3) > 0) &&
-        lc.tujuanNom !== '' &&
-        lc.tujuanNom !== null &&
-        lc.tujuanNom !== undefined;
+        (parseNum(lc.tunai) + parseNum(lc.tujuanNom) + parseNum(lc.va) > 0);
 
       if (!hasValidManifes && !hasValidLoscheck) {
         if (!missingResis.some((m) => m.resi === resi)) {
@@ -373,7 +384,9 @@ export async function POST(req: Request) {
             koli: Math.max(1, Math.round(parseNum(it.koli) || 1)),
             kg: 0,
             m3: 0,
+            tunai: parseNum(it.tunai) > 0 ? String(parseNum(it.tunai)) : '',
             tujuanNom: parseNum(it.tujuanNom) > 0 ? String(parseNum(it.tujuanNom)) : '',
+            va: parseNum(it.va) > 0 ? String(parseNum(it.va)) : '',
           });
         }
       }
@@ -400,22 +413,27 @@ export async function POST(req: Request) {
       const tglMasuk = normalizeDateISO(lc.tglMasuk);
       const kg = parseNum(lc.kg);
       const m3 = parseNum(lc.m3);
+      const tunaiLc = parseNum(lc.tunai);
       const tujuanNomLc = parseNum(lc.tujuanNom);
+      const vaLc = parseNum(lc.va);
       const koli = Math.max(1, Math.round(parseNum(lc.koli) || 1));
 
       stmts.push({
         sql: `INSERT INTO manifes_terima
-              (cabang, tgl_masuk, no_resi, pengirim, penerima, tujuan, koli, kg, m3, tujuan_nom, ket_manifes, admin)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'LOSCHECK', ?)
+              (cabang, tgl_resi, tgl_masuk, no_resi, pengirim, penerima, tujuan_area, coly, kg, m3, tunai, tujuan_nom, va, keterangan)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'LOSCHECK')
               ON CONFLICT(no_resi) DO UPDATE SET
                 tgl_masuk = excluded.tgl_masuk,
                 kg = excluded.kg,
                 m3 = excluded.m3,
+                tunai = CASE WHEN excluded.tunai > 0 THEN excluded.tunai ELSE manifes_terima.tunai END,
                 tujuan_nom = CASE WHEN excluded.tujuan_nom > 0 THEN excluded.tujuan_nom ELSE manifes_terima.tujuan_nom END,
-                ket_manifes = COALESCE(NULLIF(manifes_terima.ket_manifes, ''), 'LOSCHECK')`,
+                va = CASE WHEN excluded.va > 0 THEN excluded.va ELSE manifes_terima.va END,
+                keterangan = COALESCE(NULLIF(manifes_terima.keterangan, ''), 'LOSCHECK')`,
         args: [
           targetCab,
-          tglMasuk,
+          tglMasuk, // <-- isi untuk tgl_resi
+          tglMasuk, // <-- isi untuk tgl_masuk
           resi,
           String(lc.pengirim || 'LOSCHECK').trim().toUpperCase(),
           String(lc.penerima || '').trim().toUpperCase(),
@@ -423,8 +441,9 @@ export async function POST(req: Request) {
           koli,
           kg,
           m3,
+          tunaiLc,
           tujuanNomLc,
-          admin,
+          vaLc,
         ],
       });
     }
@@ -457,7 +476,7 @@ export async function POST(req: Request) {
           finalTujuanNom,
           parseNum(it.va),
           String(it.penerimaAktual || '').trim().toUpperCase(),
-          Math.max(1, Math.round(parseNum(it.leadTime) || 1)),
+          Math.max(0, Math.round(parseNum(it.leadTimeSheet ?? it.leadTime))),
           String(it.area || '').trim().toUpperCase(),
           String(it.bayar || '').trim().toUpperCase(),
           parseNum(it.lainLain),

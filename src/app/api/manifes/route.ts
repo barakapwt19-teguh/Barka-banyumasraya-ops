@@ -43,7 +43,7 @@ export async function GET(req: Request) {
       tglMasukISO,
       umurHari: hitungLeadTimeHari(tglMasukISO, todayISO),
       pengirim: String(r.pengirim || ''),
-      resi: String(r.no_resi || ''),
+      resi: String(r.no_resi || '').trim(),
       penerima: String(r.penerima || ''),
       tuj: String(r.tujuan_area || ''),
       coly: Number(r.coly || 0),
@@ -67,7 +67,11 @@ export async function POST(req: Request) {
     const body = await req.json();
     const cab = resolveAllowedCabang(session, body.cabang);
     const defaultCab = cab === 'ALL' ? 'PURWOKERTO' : cab;
-    const items = Array.isArray(body.items) ? body.items : [];
+    const items = Array.isArray(body.items)
+      ? body.items
+      : Array.isArray(body.rows)
+      ? body.rows
+      : [];
 
     if (items.length === 0) {
       return NextResponse.json({ ok: false, error: 'Tidak ada data manifes.' }, { status: 400 });

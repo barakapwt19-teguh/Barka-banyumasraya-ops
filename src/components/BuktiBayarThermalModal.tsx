@@ -4,8 +4,11 @@ import { useMemo, useState } from 'react';
 
 export interface BarangTerimaItem {
   no_resi: string;
+  pengirim?: string;
   penerima?: string;
   coly?: number;
+  kg?: number;
+  m3?: number;
   tujuan_nom?: number;
   cabang?: string;
 }
@@ -19,6 +22,13 @@ interface Props {
 
 function formatRupiah(n: number) {
   return 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+}
+
+function formatBeratVol(it: BarangTerimaItem) {
+  const parts: string[] = [];
+  if (Number(it.kg || 0) > 0) parts.push(`${Number(it.kg)} Kg`);
+  if (Number(it.m3 || 0) > 0) parts.push(`${Number(it.m3)} M3`);
+  return parts.join(' / ');
 }
 
 export default function BuktiBayarThermalModal({ isOpen, onClose, cabang, items }: Props) {
@@ -86,18 +96,20 @@ export default function BuktiBayarThermalModal({ isOpen, onClose, cabang, items 
     if (selectedList.length === 0) return;
 
     const rowsHtml = selectedList
-      .map(
-        (it) => `
+      .map((it) => {
+        const beratVol = formatBeratVol(it);
+        const pengirimText = it.pengirim ? `${it.pengirim} -> ` : '';
+        return `
         <div class="item">
           <div class="resi">${it.no_resi}</div>
-          <div class="penerima">${it.penerima || '-'}</div>
+          <div class="penerima">${pengirimText}${it.penerima || '-'}</div>
           <div class="row">
-            <span>Koli: <b>${Number(it.coly) || 0}</b></span>
+            <span>Koli: <b>${Number(it.coly) || 0}</b>${beratVol ? ` | ${beratVol}` : ''}</span>
             <span><b>${formatRupiah(Number(it.tujuan_nom) || 0)}</b></span>
           </div>
         </div>
-      `
-      )
+      `;
+      })
       .join('');
 
     const html = `
@@ -202,7 +214,7 @@ export default function BuktiBayarThermalModal({ isOpen, onClose, cabang, items 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-lg bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div className="w-full max-w-2xl bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden">
         {/* Header Modal */}
         <div className="flex items-center justify-between px-4 py-3 bg-slate-900 text-white">
           <div>
@@ -250,8 +262,10 @@ export default function BuktiBayarThermalModal({ isOpen, onClose, cabang, items 
               <thead className="bg-slate-100 text-slate-700">
                 <tr>
                   <th className="text-left px-2.5 py-2">No. Resi</th>
+                  <th className="text-left px-2.5 py-2">Pengirim</th>
                   <th className="text-left px-2.5 py-2">Penerima</th>
                   <th className="text-center px-2 py-2">Koli</th>
+                  <th className="text-center px-2 py-2">Kg / M3</th>
                   <th className="text-right px-2.5 py-2">Bayar (Tujuan)</th>
                   <th className="px-2 py-2"></th>
                 </tr>
@@ -259,21 +273,25 @@ export default function BuktiBayarThermalModal({ isOpen, onClose, cabang, items 
               <tbody className="divide-y divide-slate-100">
                 {selectedList.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="text-center py-6 text-slate-400">
+                    <td colSpan={7} className="text-center py-6 text-slate-400">
                       Belum ada resi ditambahkan
                     </td>
                   </tr>
                 ) : (
                   selectedList.map((it) => (
                     <tr key={it.no_resi} className="hover:bg-slate-50">
-                      <td className="px-2.5 py-2 font-mono font-bold text-slate-800">
+                      <td className="px-2.5 py-2 font-mono font-bold text-slate-800 whitespace-nowrap">
                         {it.no_resi}
                       </td>
+                      <td className="px-2.5 py-2 text-slate-700">{it.pengirim || '-'}</td>
                       <td className="px-2.5 py-2 text-slate-700">{it.penerima || '-'}</td>
                       <td className="px-2 py-2 text-center font-semibold">
                         {Number(it.coly) || 0}
                       </td>
-                      <td className="px-2.5 py-2 text-right font-bold text-blue-900">
+                      <td className="px-2 py-2 text-center whitespace-nowrap">
+                        {formatBeratVol(it) || '-'}
+                      </td>
+                      <td className="px-2.5 py-2 text-right font-bold text-blue-900 whitespace-nowrap">
                         {formatRupiah(Number(it.tujuan_nom) || 0)}
                       </td>
                       <td className="px-2 py-2 text-right">

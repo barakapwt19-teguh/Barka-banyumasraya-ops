@@ -122,9 +122,16 @@ export default function DistribusiTab({
     return () => clearTimeout(timer);
   }, [loadDistribusi, reloadTrigger, searchDist]);
 
+  useEffect(() => {
+    loadManifes();
+  }, [activeCabang, loadManifes]);
+
   const parsedDist = useMemo(() => {
     const existingDistResis = new Set(distData.rows.map((r) => String(r.resi || '').toUpperCase()));
-    const manifesMap = new Map(manifesRows.map((m) => [String(m.resi || '').toUpperCase(), m]));
+    const manifesMap = new Map(
+      manifesRows.map((m) => [String(m.resi || '').trim().toUpperCase(), m])
+    );
+    
     const seenInPaste = new Set<string>();
     const validMethods = ['LUNAS', 'TAGIHAN', 'TRANSFER'];
 
@@ -146,10 +153,12 @@ export default function DistribusiTab({
         const tunai = c[7] || '0';
         const tujuanNom = c[8] || '0';
         const va = c[9] || '0';
-        const penerimaAktual = (c[10] || penerima || '').toUpperCase();
-        const leadTimeSheet = c[11] || '';
+        // Hapus fallback `|| penerima` agar wajib terisi di hasil paste
+        const penerimaAktual = (c[10] || '').toUpperCase();
+        const leadTimeSheet = (c[11] || '').trim();
         const area = (c[12] || tujuan).toUpperCase();
-        const rawBayar = (c[13] || '').toUpperCase();
+        // Hapus auto-fill 'LUNAS' agar kolom Bayar wajib diisi
+        const bayar = (c[13] || '').toUpperCase();
         const lainLain = ov.lainLain !== undefined ? ov.lainLain : c[14] || '0';
         const ketDist = ov.ketDist !== undefined ? ov.ketDist : c[15] || '';
 
@@ -157,22 +166,39 @@ export default function DistribusiTab({
         const numTujuan = parseNum(tujuanNom);
         const numVa = parseNum(va);
 
-        let bayar = rawBayar;
-        if (!bayar && numTujuan === 0 && (numTunai > 0 || numVa > 0)) {
-          bayar = 'LUNAS';
-        }
-
-        const mInfo = manifesMap.get(resi);
+        const mInfo = manifesMap.get(resi.trim().toUpperCase());
         const tglMasuk = mInfo?.tglMasuk || '';
 
         const errors: string[] = [];
         if (!tanggal) errors.push('Tgl Kirim kosong');
         if (!resi) errors.push('No. Resi kosong');
-        if (!penerimaAktual) errors.push('Penerima Aktual kosong');
-        if (!leadTimeSheet && !tglMasuk) errors.push('Lead Time / Tgl Masuk kosong');
-        if (!validMethods.includes(bayar)) {
+        if (!tglMasuk) errors.push('LOSCHECK (Belum ada di Barang Terima)');
+
+        // 1. Wajib ada nominal (Tunai / Tujuan / VA > 0)
+        if (numTunai <= 0 && numTujuan <= 0 && numVa <= 0) {
+          errors.push('Nominal (Tunai/Tujuan/VA) kosong/0');
+        }
+
+        // 2. Penerima Aktual wajib diisi
+        if (!penerimaAktual || penerimaAktual === '-') {
+          errors.push('Penerima Aktual kosong');
+        }
+
+        // 3. Lead Time wajib diisi (boleh 0, tapi tidak boleh kosong/bukan angka)
+        if (
+          leadTimeSheet === '' ||
+          leadTimeSheet === '-' ||
+          isNaN(Number(leadTimeSheet)) ||
+          Number(leadTimeSheet) < 0
+        ) {
+          errors.push('Lead Time kosong/tidak valid');
+        }
+
+        // 4. Metode Bayar HANYA wajib jika Tujuan (COD) > 0
+        if (numTujuan > 0 && !validMethods.includes(bayar)) {
           errors.push(`Bayar "${bayar || 'KOSONG'}" harus LUNAS/TAGIHAN/TRANSFER`);
         }
+
         if (resi) {
           if (existingDistResis.has(resi)) errors.push('Resi sudah terdistribusi');
           else if (seenInPaste.has(resi)) errors.push('Dobel di Paste');
@@ -208,13 +234,26 @@ export default function DistribusiTab({
     () => parsedDist.filter((x) => !x.isValid).length,
     [parsedDist]
   );
-  const canSaveDist =
-    distSopir.trim().length > 0 && parsedDist.length > 0 && distErrorCount === 0;
+  const canSaveDist = parsedDist.length > 0 && distErrorCount === 0;
+  const loscheckOnlyRows = useMemo(
+    () => parsedDist.filter((x) => !x.tglMasuk && x.resi),
+    [parsedDist]
+  );
+  const nonLoscheckErrors = useMemo(
+    () => parsedDist.filter((x) => !x.isValid && !x.errorMsg.includes('LOSCHECK')),
+    [parsedDist]
+  );
 
   async function simpanDistribusi() {
     if (!distSopir.trim()) return notify('Nama Sopir wajib diisi.', 'err');
     if (parsedDist.length === 0) {
       return notify('Tempel baris resi distribusi terlebih dahulu.', 'err');
+    }
+    if (nonLoscheckErrors.length > 0) {
+      return notify(
+        `Masih ada ${nonLoscheckErrors.length} baris belum lengkap/valid. Cek kolom Nominal, Penerima Aktual, Lead Time, dan Metode Bayar.`,
+        'err'
+      );
     }
 
     const payload = {
@@ -250,6 +289,17 @@ export default function DistribusiTab({
       notify(data.error || 'Gagal menyimpan distribusi', 'err');
     }
   }
+
+  useEffect(() => {
+    if (reloadTrigger && reloadTrigger > 0) {
+      setRawPasteDist('');
+      setOpenPasteDist(false);
+      setDistSopir('');
+      setDistKenek('');
+      setDistBbm('0');
+      setDistLb('0');
+    }
+  }, [reloadTrigger]);
 
   const uniqueTglSetoran = useMemo(
     () => Array.from(new Set(distData.sopirSummary.map((s) => s.tanggal))),
@@ -367,6 +417,8 @@ export default function DistribusiTab({
                     <th className="p-1.5 text-left">Tgl Masuk</th>
                     <th className="p-1.5 text-left">Tgl Kirim</th>
                     <th className="p-1.5 text-left">No. Resi</th>
+                    <th className="p-1.5 text-left">Penerima Resi</th>
+                    <th className="p-1.5 text-center">Koli</th>
                     <th className="p-1.5 text-left">Penerima Aktual</th>
                     <th className="p-1.5 text-right">Tujuan COD</th>
                     <th className="p-1.5 text-center">Metode Bayar</th>
@@ -391,6 +443,10 @@ export default function DistribusiTab({
                       <td className="p-1">{p.tglMasuk || '(Manual)'}</td>
                       <td className="p-1">{p.tanggal || '-'}</td>
                       <td className="p-1 font-bold">{p.resi || '-'}</td>
+                      <td className="p-1 max-w-[140px] truncate" title={p.penerima || '-'}>
+                        {p.penerima || '-'}
+                      </td>
+                      <td className="p-1 text-center font-bold">{p.koli || '0'}</td>
                       <td className="p-1">{p.penerimaAktual || '-'}</td>
                       <td className="p-1 text-right">{p.tujuanNom}</td>
                       <td className="p-1 text-center font-extrabold">{p.bayar || '-'}</td>
@@ -449,9 +505,13 @@ export default function DistribusiTab({
                 </span>
               ) : parsedDist.length === 0 ? (
                 <span className="text-slate-500">Tempel baris resi distribusi di atas</span>
-              ) : distErrorCount > 0 ? (
+              ) : nonLoscheckErrors.length > 0 ? (
                 <span className="text-rose-600">
-                  🔒 Terkunci: Ada {distErrorCount} baris bermasalah / metode bayar kosong!
+                  🔒 Terkunci: Ada {nonLoscheckErrors.length} baris bermasalah / metode bayar kosong!
+                </span>
+              ) : loscheckOnlyRows.length > 0 ? (
+                <span className="text-amber-700">
+                  ⚠️ Ditemukan {loscheckOnlyRows.length} resi LOSCHECK (belum ada di Barang Terima). Lengkapi dulu sebelum simpan.
                 </span>
               ) : (
                 <span className="text-emerald-700">
@@ -459,19 +519,30 @@ export default function DistribusiTab({
                 </span>
               )}
             </div>
-            <button
-              onClick={simpanDistribusi}
-              disabled={!canSaveDist}
-              className={`font-bold px-4 py-1.5 rounded-lg transition ${
-                canSaveDist
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
-                  : 'bg-slate-300 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              {canSaveDist
-                ? `💾 Simpan Surat Jalan (${parsedDist.length} Resi)`
-                : '🔒 Simpan Terkunci'}
-            </button>
+
+            {loscheckOnlyRows.length > 0 && nonLoscheckErrors.length === 0 && distSopir.trim() ? (
+              <button
+                type="button"
+                onClick={simpanDistribusi}
+                className="font-bold px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white cursor-pointer transition"
+              >
+                ⚠️ Lengkapi Loscheck ({loscheckOnlyRows.length} Resi)
+              </button>
+            ) : (
+              <button
+                onClick={simpanDistribusi}
+                disabled={!canSaveDist}
+                className={`font-bold px-4 py-1.5 rounded-lg transition ${
+                  canSaveDist
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
+                    : 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {canSaveDist
+                  ? `💾 Simpan Surat Jalan (${parsedDist.length} Resi)`
+                  : '🔒 Simpan Terkunci'}
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -145,7 +145,7 @@ export default function TerimaTab({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         cabang: activeCabang,
-        rows: parsedManifes,
+        items: parsedManifes,
       }),
     });
     const data = await res.json();
@@ -520,8 +520,11 @@ export default function TerimaTab({
         cabang={activeCabang}
         items={manifesRows.map((r) => ({
           no_resi: String(r.resi || ''),
+          pengirim: String(r.pengirim || ''),
           penerima: String(r.penerima || ''),
           coly: Number(r.coly ?? r.koli ?? 0),
+          kg: Number(r.kg ?? 0),
+          m3: Number(r.m3 ?? 0),
           tujuan_nom: Number(r.tujuan ?? r.tujuanNominal ?? r.tujuanNom ?? 0),
           cabang: activeCabang,
         }))}

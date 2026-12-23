@@ -68,10 +68,61 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   const [agTgl, setAgTgl] = useState(() => new Date().toISOString().slice(0, 10));
   const [agResi, setAgResi] = useState('');
   const [agPenerima, setAgPenerima] = useState('');
+  const [agLeadTime, setAgLeadTime] = useState('');
   const [agTujuanNom, setAgTujuanNom] = useState('0');
   const [agBayar, setAgBayar] = useState('LUNAS');
   const [agLain, setAgLain] = useState('0');
-  const [agKet, setAgKet] = useState('');
+  const [agKet, setAgKet] = useState(''); 
+  const [agItems, setAgItems] = useState<any[]>([]);
+
+  function tambahResiAg() {
+    if (!agResiNorm) return notify('No. Resi wajib diisi.', 'err');
+    if (agItems.some((it) => it.resi === agResiNorm)) {
+      return notify(`Resi ${agResiNorm} sudah ada di daftar.`, 'err');
+    }
+    if (!agPenerima.trim()) {
+      return notify('Nama Pengambil / Penerima Aktual wajib diisi.', 'err');
+    }
+    if (
+      agLeadTime.trim() === '' ||
+      isNaN(Number(agLeadTime)) ||
+      Number(agLeadTime) < 0
+    ) {
+      return notify('Lead Time wajib diisi (minimal 0).', 'err');
+    }
+
+    setAgItems((prev) => [
+      ...prev,
+      {
+        tanggal: agTgl,
+        resi: agResiNorm,
+        penerimaAktual: agPenerima.trim().toUpperCase(),
+        leadTimeSheet: agLeadTime.trim(),
+        tujuanNom: agTujuanNom || '0',
+        bayar: agBayar,
+        lainLain: agLain || '0',
+        ketDist: agKet || 'Ambil Gudang',
+        pengirim: agManifesMatch?.pengirim || 'LOSCHECK',
+        penerima: agManifesMatch?.penerima || agPenerima.trim().toUpperCase(),
+        tujuan: agManifesMatch?.tuj || activeCabang,
+        koli: agManifesMatch?.coly || 1,
+        tglMasuk: agManifesMatch?.tglMasuk || '',
+        kg: agManifesMatch?.kg || 0,
+        m3: agManifesMatch?.m3 || 0,
+        isReady: Boolean(agManifesMatch),
+      },
+    ]);
+
+    // Kosongkan field resi saja (Tanggal & Pengambil tetap agar input cepat)
+    setAgResi('');
+    setAgTujuanNom('0');
+    setAgLain('0');
+    setAgKet('');
+  }
+
+  function hapusResiAg(resi: string) {
+    setAgItems((prev) => prev.filter((it) => it.resi !== resi));
+  }
 
   // ================= 3. BARANG KIRIM =================
   
@@ -203,6 +254,22 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
     }
   }
 
+  const agResiNorm = agResi.trim().toUpperCase();
+  const agManifesMatch = useMemo(() => {
+    if (!agResiNorm) return null;
+    return (
+      manifesRows.find(
+        (m: any) => String(m.resi || '').trim().toUpperCase() === agResiNorm
+      ) || null
+    );
+  }, [agResiNorm, manifesRows]);
+
+  useEffect(() => {
+    if (agManifesMatch && Number(agManifesMatch.tujuan || 0) > 0) {
+      setAgTujuanNom(String(agManifesMatch.tujuan));
+    }
+  }, [agManifesMatch]);
+
   // ================= SUBMIT HANDLERS =================
   async function submitLoscheckAndDistribusi(e: React.FormEvent) {
     e.preventDefault();
@@ -210,9 +277,20 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
 
     for (const lc of loscheckModalItems) {
       const berat = (Number(lc.kg) || 0) + (Number(lc.m3) || 0);
-      if (!lc.tglMasuk || berat <= 0 || lc.tujuanNom === '' || lc.tujuanNom === null) {
+      if (!lc.tglMasuk || berat <= 0) {
         notify(
-          `Resi ${lc.resi}: Tgl Masuk, Kg/M3 (> 0), dan Nominal Bayar (isi 0 jika non-COD) wajib diisi!`,
+          `Resi ${lc.resi}: Tgl Masuk dan Kg/M3 (> 0) wajib diisi!`,
+          'err'
+        );
+        return;
+      }
+      const totalNom =
+        (Number(lc.tunai) || 0) +
+        (Number(lc.tujuanNom) || 0) +
+        (Number(lc.va) || 0);
+      if (totalNom <= 0) {
+        notify(
+          `Resi ${lc.resi}: Salah satu nominal (Tunai / Tujuan / VA) wajib > 0!`,
           'err'
         );
         return;
@@ -246,36 +324,71 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
 
   async function simpanAg(e: React.FormEvent) {
     e.preventDefault();
-    if (!agResi.trim() || !agPenerima.trim()) {
-      return notify('Nomor resi dan penerima aktual AG wajib diisi.', 'err');
+
+    let listToSave = [...agItems];
+
+    // Jika user langsung klik Simpan tanpa klik "+ Tambah" untuk resi yang sedang diketik
+    if (agResiNorm && !listToSave.some((it) => it.resi === agResiNorm)) {
+      if (!agPenerima.trim()) {
+        return notify('Nama Pengambil / Penerima Aktual wajib diisi.', 'err');
+      }
+      if (
+        agLeadTime.trim() === '' ||
+        isNaN(Number(agLeadTime)) ||
+        Number(agLeadTime) < 0
+      ) {
+        return notify('Lead Time wajib diisi (minimal 0).', 'err');
+      }
+      listToSave.push({
+        tanggal: agTgl,
+        resi: agResiNorm,
+        penerimaAktual: agPenerima.trim().toUpperCase(),
+        leadTimeSheet: agLeadTime.trim(),
+        tujuanNom: agTujuanNom || '0',
+        bayar: agBayar,
+        lainLain: agLain || '0',
+        ketDist: agKet || 'Ambil Gudang',
+        pengirim: agManifesMatch?.pengirim || 'LOSCHECK',
+        penerima: agManifesMatch?.penerima || agPenerima.trim().toUpperCase(),
+        tujuan: agManifesMatch?.tuj || activeCabang,
+        koli: agManifesMatch?.coly || 1,
+      });
     }
+
+    if (listToSave.length === 0) {
+      return notify('Tambahkan minimal 1 resi AG terlebih dahulu.', 'err');
+    }
+
+    const payload = {
+      cabang: activeCabang,
+      sopir: 'AMBIL GUDANG (AG)',
+      kenek: '-',
+      bbm: 0,
+      lb: 0,
+      items: listToSave,
+    };
+
     const res = await fetch('/api/distribusi', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        cabang: activeCabang,
-        sopir: 'AMBIL GUDANG (AG)',
-        kenek: '-',
-        bbm: 0,
-        lb: 0,
-        items: [
-          {
-            tanggal: agTgl,
-            resi: agResi,
-            penerimaAktual: agPenerima,
-            tujuanNom: agTujuanNom,
-            bayar: agBayar,
-            lainLain: agLain,
-            ketDist: agKet || 'Ambil Gudang',
-          },
-        ],
-      }),
+      body: JSON.stringify(payload),
     });
     const data = await res.json();
+
+    if (data.needLoscheck && Array.isArray(data.missingResis)) {
+      setOpenModalAg(false);
+      setPendingDistPayload(payload);
+      setLoscheckModalItems(data.missingResis);
+      notify(data.message, 'err');
+      return;
+    }
+
     if (data.ok) {
       notify(data.message);
+      setAgItems([]);
       setAgResi('');
       setAgPenerima('');
+      setAgLeadTime('');
       setAgTujuanNom('0');
       setAgLain('0');
       setAgKet('');
@@ -283,7 +396,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
       setDistReloadTrigger((n) => n + 1);
       loadManifes();
     } else {
-      notify(data.error || 'Gagal simpan AG', 'err');
+      notify(data.error || data.message || 'Gagal simpan AG', 'err');
     }
   }
 
@@ -795,7 +908,8 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={simpanAg}
-            className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-3"
+            noValidate
+            className="bg-white rounded-xl shadow-xl w-full max-w-2xl p-5 space-y-3"
           >
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-sm text-red-800">
@@ -831,15 +945,31 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                 />
               </div>
             </div>
-            <div>
-              <label className="block font-bold mb-1">Nama Pengambil / Penerima Aktual *</label>
-              <input
-                type="text"
-                value={agPenerima}
-                onChange={(e) => setAgPenerima(e.target.value)}
-                className="w-full px-2.5 py-1.5 border rounded uppercase"
-                required
-              />
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="col-span-2">
+                <label className="block font-bold mb-1">
+                  Nama Pengambil / Penerima Aktual *
+                </label>
+                <input
+                  type="text"
+                  value={agPenerima}
+                  onChange={(e) => setAgPenerima(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border rounded uppercase"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Lead Time (Hr) *</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={agLeadTime}
+                  onChange={(e) => setAgLeadTime(e.target.value)}
+                  placeholder="0, 1, 2..."
+                  className="w-full px-2.5 py-1.5 border rounded"
+                  required
+                />
+              </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div>
@@ -883,6 +1013,119 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                 className="w-full px-2.5 py-1.5 border rounded"
               />
             </div>
+            {agResiNorm && (
+              <div className="rounded-lg border border-slate-200 overflow-x-auto text-xs">
+                <table className="w-full">
+                  <thead className="bg-slate-800 text-white">
+                    <tr>
+                      <th className="p-1.5 text-left">Status Validasi</th>
+                      <th className="p-1.5 text-left">Tgl Masuk</th>
+                      <th className="p-1.5 text-left">Penerima Resi</th>
+                      <th className="p-1.5 text-center">Koli</th>
+                      <th className="p-1.5 text-right">Kg / M3</th>
+                      <th className="p-1.5 text-right">Tujuan (COD)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {agManifesMatch ? (
+                      <tr className="bg-emerald-50 text-emerald-950">
+                        <td className="p-1.5 font-bold text-emerald-700 whitespace-nowrap">
+                          ✅ SIAP
+                        </td>
+                        <td className="p-1.5 whitespace-nowrap">
+                          {agManifesMatch.tglMasuk || '-'}
+                        </td>
+                        <td
+                          className="p-1.5 max-w-[160px] truncate font-medium"
+                          title={agManifesMatch.penerima || '-'}
+                        >
+                          {agManifesMatch.penerima || '-'}
+                        </td>
+                        <td className="p-1.5 text-center font-bold">
+                          {agManifesMatch.coly ?? 0}
+                        </td>
+                        <td className="p-1.5 text-right whitespace-nowrap">
+                          {agManifesMatch.kg ?? 0} / {agManifesMatch.m3 ?? 0}
+                        </td>
+                        <td className="p-1.5 text-right font-bold whitespace-nowrap">
+                          Rp {Number(agManifesMatch.tujuan || 0).toLocaleString('id-ID')}
+                        </td>
+                      </tr>
+                    ) : (
+                      <tr className="bg-rose-50 text-rose-900">
+                        <td colSpan={6} className="p-2 font-bold">
+                          ❌ LOSCHECK — Resi{' '}
+                          <span className="underline">{agResiNorm}</span> belum ada
+                          di Barang Terima (Manifes). Saat disimpan akan otomatis
+                          membuka form lengkapi Loscheck.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={tambahResiAg}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-xs"
+              >
+                + Tambah Resi ke Daftar
+              </button>
+            </div>
+
+            {agItems.length > 0 && (
+              <div className="rounded-lg border border-slate-300 overflow-x-auto text-xs">
+                <div className="bg-slate-100 px-2 py-1 font-bold text-slate-700 border-b">
+                  Daftar Resi AG ({agItems.length} Resi)
+                </div>
+                <table className="w-full">
+                  <thead className="bg-slate-700 text-white">
+                    <tr>
+                      <th className="p-1.5 text-left">Resi</th>
+                      <th className="p-1.5 text-left">Status</th>
+                      <th className="p-1.5 text-left">Pengambil</th>
+                      <th className="p-1.5 text-right">Tujuan</th>
+                      <th className="p-1.5 text-center">Bayar</th>
+                      <th className="p-1.5 text-center">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {agItems.map((it) => (
+                      <tr key={it.resi} className="border-t bg-white">
+                        <td className="p-1.5 font-bold whitespace-nowrap">
+                          {it.resi}
+                        </td>
+                        <td className="p-1.5 whitespace-nowrap">
+                          {it.isReady ? (
+                            <span className="text-emerald-700 font-bold">✅ SIAP</span>
+                          ) : (
+                            <span className="text-rose-700 font-bold">❌ LOSCHECK</span>
+                          )}
+                        </td>
+                        <td className="p-1.5 truncate max-w-[120px]">
+                          {it.penerimaAktual}
+                        </td>
+                        <td className="p-1.5 text-right font-bold whitespace-nowrap">
+                          Rp {Number(it.tujuanNom || 0).toLocaleString('id-ID')}
+                        </td>
+                        <td className="p-1.5 text-center">{it.bayar}</td>
+                        <td className="p-1.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => hapusResiAg(it.resi)}
+                            className="text-rose-600 font-bold hover:underline"
+                          >
+                            Hapus
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -1568,9 +1811,11 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                   <tr>
                     <th className="p-2 text-left">No. Resi</th>
                     <th className="p-2 text-left">Tgl Masuk *</th>
-                    <th className="p-2 text-right w-24">Kg *</th>
-                    <th className="p-2 text-right w-24">M3 *</th>
-                    <th className="p-2 text-right w-36">Nominal Bayar (Rp) *</th>
+                    <th className="p-2 text-right w-20">Kg *</th>
+                    <th className="p-2 text-right w-20">M3 *</th>
+                    <th className="p-2 text-right w-28">Tunai (Rp)</th>
+                    <th className="p-2 text-right w-28">Tujuan/COD (Rp)</th>
+                    <th className="p-2 text-right w-28">VA (Rp)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -1624,15 +1869,42 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
                         <input
                           type="number"
                           min="0"
-                          value={lc.tujuanNom}
+                          value={lc.tunai ?? ''}
+                          onChange={(e) => {
+                            const next = [...loscheckModalItems];
+                            next[idx] = { ...next[idx], tunai: e.target.value };
+                            setLoscheckModalItems(next);
+                          }}
+                          placeholder="0"
+                          className="w-full px-2 py-1 border border-slate-300 rounded text-right font-bold bg-white"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          min="0"
+                          value={lc.tujuanNom ?? ''}
                           onChange={(e) => {
                             const next = [...loscheckModalItems];
                             next[idx] = { ...next[idx], tujuanNom: e.target.value };
                             setLoscheckModalItems(next);
                           }}
-                          placeholder="Wajib (0 jika non-COD)"
+                          placeholder="0"
                           className="w-full px-2 py-1 border border-amber-400 rounded text-right font-bold bg-white"
-                          required
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          min="0"
+                          value={lc.va ?? ''}
+                          onChange={(e) => {
+                            const next = [...loscheckModalItems];
+                            next[idx] = { ...next[idx], va: e.target.value };
+                            setLoscheckModalItems(next);
+                          }}
+                          placeholder="0"
+                          className="w-full px-2 py-1 border border-slate-300 rounded text-right font-bold bg-white"
                         />
                       </td>
                     </tr>
