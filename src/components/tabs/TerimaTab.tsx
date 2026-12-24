@@ -308,210 +308,208 @@ export default function TerimaTab({
         </div>
       )}
 
-      <div className="bg-white rounded-xl border border-sky-200 shadow-sm p-2.5 flex-1 flex flex-col min-h-0 gap-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h2 className="font-extrabold text-xs text-sky-950">
-              ⏳ Waiting List Barang Terima — {activeCabang} ({filteredManifes.length} Resi)
-            </h2>
-            <span className="hidden xl:inline text-[11px] text-slate-500">
-              - Urutan masuk terlama di atas
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {CabangSelectorCompact}
-            <input
-              type="text"
-              value={searchManifes}
-              onChange={(e) => setSearchManifes(e.target.value)}
-              placeholder="Cari resi / penerima / pengirim..."
-              className="px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg w-52 focus:outline-none focus:border-sky-600"
-            />
-            <button
-              onClick={() => setOpenPasteManifes((v) => !v)}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded-lg text-[11px] cursor-pointer"
-            >
-              {openPasteManifes ? '✕ Tutup Form Paste' : '📦 + Input / Paste'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpenBuktiBayar(true)}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg cursor-pointer"
-            >
-              🧾 Bukti Bayar
-            </button>
-            <button
-              onClick={loadManifes}
-              className="bg-sky-700 hover:bg-sky-800 text-white font-bold px-2.5 py-1 rounded-lg text-[11px] cursor-pointer"
-            >
-              🔄 Muat Ulang
-            </button>
-          </div>
-        </div>
-
-        {/* 5 KARTU RINGKASAN WAITING LIST BARANG TERIMA */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-          <div className="bg-gradient-to-br from-white to-slate-50 p-3 rounded-xl border border-slate-200 shadow-sm">
-            <p className="text-[10px] font-bold text-slate-500">Waiting List Gudang</p>
-            <p className="text-base font-black text-blue-950 mt-1">
-              {filteredManifes.length} Resi / {totalColy} Coly
-            </p>
-            <p className="text-[10px] text-slate-400 mt-0.5">Stok belum didistribusi</p>
-          </div>
-
-          <div className="bg-gradient-to-br from-white to-sky-50/70 p-3 rounded-xl border border-sky-200 shadow-sm">
-            <p className="text-[10px] font-bold text-slate-500">Total Kg &amp; Kubikasi</p>
-            <p className="text-base font-black text-sky-900 mt-1">
-              {totalKg.toLocaleString('id-ID')} Kg • {totalM3.toLocaleString('id-ID')} M3
-            </p>
-            <p className="text-[10px] text-slate-400 mt-0.5">Akumulasi berat &amp; volume</p>
-          </div>
-
-          <div className="bg-gradient-to-br from-white to-purple-50/70 p-3 rounded-xl border border-purple-200 shadow-sm">
-            <p className="text-[10px] font-bold text-slate-500">Total Nominal Tujuan (COD)</p>
-            <p className="text-base font-black text-purple-800 mt-1">{fmtRp(totalTujuan)}</p>
-            <p className="text-[10px] text-slate-400 mt-0.5">Tagihan tujuan di waiting list</p>
-          </div>
-
-          <div className="bg-gradient-to-br from-white to-rose-50/80 p-3 rounded-xl border border-rose-200 shadow-sm">
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-bold text-rose-800">Omset Barang ≥ 4 Hari</span>
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-rose-100 text-rose-800">
-                {resiLebih4Hari} Resi
+      <div className="bg-sky-100 flex-1 flex flex-col min-h-0">
+        {/* HEADER + TOMBOL AKSI + RINGKASAN SATU BARIS (SENADA DENGAN DASHBOARD) */}
+        <div>
+          {/* Baris 1: Judul, Selector Cabang, Pencarian & Tombol */}
+          <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700">
+            <div className="flex items-center gap-2">
+              <h2 className="font-extrabold text-sm tracking-tight text-white">
+                ⏳ Waiting List Barang Terima —{' '}
+                <span className="text-amber-300">{activeCabang}</span>{' '}
+                <span className="text-sky-200 font-bold text-xs">
+                  ({filteredManifes.length} Resi)
+                </span>
+              </h2>
+              <span className="hidden xl:inline text-[11px] text-sky-200/80">
+                • Urutan masuk terlama di atas
               </span>
             </div>
-            <p className="text-base font-black text-rose-700 mt-1">{fmtRp(omsetLebih4Hari)}</p>
-            <p className="text-[10px] text-rose-600/80 mt-0.5">Tunai + Tujuan + VA (≥ 4 Hr)</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="bg-white/95 text-slate-900 rounded-lg px-0.5 py-0.5 shadow-xs">
+                {CabangSelectorCompact}
+              </div>
+              <input
+                type="text"
+                value={searchManifes}
+                onChange={(e) => setSearchManifes(e.target.value)}
+                placeholder="Cari resi / penerima / pengirim..."
+                className="px-2.5 py-1.5 text-[11px] bg-white text-slate-900 placeholder:text-slate-400 border border-white/20 rounded-lg w-52 focus:outline-none focus:ring-1 focus:ring-amber-300"
+              />
+              <button
+                onClick={() => setOpenPasteManifes((v) => !v)}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer transition"
+              >
+                {openPasteManifes ? '✕ Tutup Form Paste' : '📦 + Input / Paste'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenBuktiBayar(true)}
+                className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 text-[11px] font-bold rounded-lg cursor-pointer transition"
+              >
+                🧾 Bukti Bayar
+              </button>
+              <button
+                onClick={loadManifes}
+                className="bg-sky-600 hover:bg-sky-500 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer transition"
+              >
+                🔄 Muat Ulang
+              </button>
+            </div>
           </div>
 
-          <div className="col-span-2 sm:col-span-1 bg-gradient-to-br from-white to-emerald-50/80 p-3 rounded-xl border border-emerald-200 shadow-sm">
-            <p className="text-[10px] font-bold text-emerald-800">Total Omset Waiting List</p>
-            <p className="text-base font-black text-emerald-700 mt-1">
-              {fmtRp(totalOmsetWaitingList)}
-            </p>
-            <p
-              className="text-[9.5px] text-slate-500 mt-0.5 truncate"
+          {/* Baris 2: Strip Ringkasan Rapat (Biru Muda) */}
+          <div className="px-4 py-1.5 bg-sky-100 text-slate-800 border-b border-sky-200 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+            <div>
+              <span className="text-slate-600 font-semibold">Waiting:</span>{' '}
+              <strong className="text-blue-950 font-black">
+                {filteredManifes.length} Resi / {totalColy} Coly
+              </strong>
+            </div>
+            <div>
+              <span className="text-slate-600 font-semibold">Berat/Vol:</span>{' '}
+              <strong className="text-sky-900 font-black">
+                {totalKg.toLocaleString('id-ID')} Kg • {totalM3.toLocaleString('id-ID')} M3
+              </strong>
+            </div>
+            <div>
+              <span className="text-slate-600 font-semibold">COD:</span>{' '}
+              <strong className="text-purple-800 font-black">{fmtRp(totalTujuan)}</strong>
+            </div>
+            <div>
+              <span className="text-rose-700 font-semibold">≥ 4 Hari:</span>{' '}
+              <strong className="text-rose-700 font-black">
+                {resiLebih4Hari} Resi ({fmtRp(omsetLebih4Hari)})
+              </strong>
+            </div>
+            <div
               title={`Tunai: ${fmtRp(totalTunai)} | Tujuan: ${fmtRp(totalTujuan)} | VA: ${fmtRp(totalVa)}`}
             >
-              Tunai {fmtRp(totalTunai)} • Tuj {fmtRp(totalTujuan)} • VA {fmtRp(totalVa)}
-            </p>
+              <span className="text-emerald-800 font-semibold">Total Omset:</span>{' '}
+              <strong className="text-emerald-700 font-black">{fmtRp(totalOmsetWaitingList)}</strong>
+              <span className="hidden 2xl:inline text-[10px] text-slate-600 ml-1.5">
+                (Tunai {fmtRp(totalTunai)} • Tuj {fmtRp(totalTujuan)} • VA {fmtRp(totalVa)})
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* TABEL WAITING LIST */}
-        <div className="overflow-auto max-h-[calc(100vh-145px)] border border-slate-200 rounded-lg">
-          <table className="w-full border-collapse text-[11px] leading-tight">
-            <thead className="bg-sky-800 text-white sticky top-0 z-10">
-              <tr>
-                <th className="py-1.5 px-1.5 text-center w-12">Umur</th>
-                <th className="py-1.5 px-1.5 text-left w-20">Tgl Masuk</th>
-                <th className="py-1.5 px-1.5 text-left w-36">No. Resi</th>
-                <th className="py-1.5 px-1.5 text-left max-w-[155px]">Pengirim</th>
-                <th className="py-1.5 px-1.5 text-left max-w-[165px]">Penerima</th>
-                <th className="py-1.5 px-1.5 text-left w-16">Tujuan</th>
-                <th className="py-1.5 px-1 text-right w-10">Coly</th>
-                <th className="py-1.5 px-1 text-right w-11">Kg</th>
-                <th className="py-1.5 px-1 text-right w-10">M3</th>
-                <th className="py-1.5 px-1.5 text-right w-20">Tunai</th>
-                <th className="py-1.5 px-1.5 text-right w-24">Tujuan (COD)</th>
-                <th className="py-1.5 px-1.5 text-right w-20">VA</th>
-                <th className="py-1.5 px-1.5 text-left max-w-[110px]">Ket</th>
-                <th className="py-1.5 px-1.5 text-center w-14">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {loadingManifes ? (
+        {/* TABEL WAITING LIST (MENYATU PENUH TANPA JARAK/KARTU) */}
+        <div className="flex-1 flex flex-col min-h-0">
+          <div className="overflow-auto bg-white flex-1 max-h-[calc(100vh-100px)]">
+            <table className="w-full border-collapse text-[11px] leading-tight">
+              <thead className="bg-sky-800 text-white sticky top-0 z-10">
                 <tr>
-                  <td colSpan={14} className="p-4 text-center text-slate-500">
-                    Memuat data manifes dari Turso...
-                  </td>
+                  <th className="py-1.5 px-1.5 text-center w-12">Umur</th>
+                  <th className="py-1.5 px-1.5 text-left w-20">Tgl Masuk</th>
+                  <th className="py-1.5 px-1.5 text-left w-36">No. Resi</th>
+                  <th className="py-1.5 px-1.5 text-left max-w-[155px]">Pengirim</th>
+                  <th className="py-1.5 px-1.5 text-left max-w-[165px]">Penerima</th>
+                  <th className="py-1.5 px-1.5 text-left w-16">Tujuan</th>
+                  <th className="py-1.5 px-1 text-right w-10">Coly</th>
+                  <th className="py-1.5 px-1 text-right w-11">Kg</th>
+                  <th className="py-1.5 px-1 text-right w-10">M3</th>
+                  <th className="py-1.5 px-1.5 text-right w-20">Tunai</th>
+                  <th className="py-1.5 px-1.5 text-right w-24">Tujuan (COD)</th>
+                  <th className="py-1.5 px-1.5 text-right w-20">VA</th>
+                  <th className="py-1.5 px-1.5 text-left max-w-[110px]">Ket</th>
+                  <th className="py-1.5 px-1.5 text-center w-14">Aksi</th>
                 </tr>
-              ) : filteredManifes.length === 0 ? (
-                <tr>
-                  <td colSpan={14} className="p-4 text-center text-slate-500">
-                    Tidak ada barang menunggu di gudang.
-                  </td>
-                </tr>
-              ) : (
-                filteredManifes.map((r) => {
-                  const badgeColor =
-                    r.umurHari >= 5
-                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                      : r.umurHari >= 3
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : 'bg-emerald-100 text-emerald-800 border border-emerald-200';
-                  const displayKet = /^\d{3}[A-Z]{2,5}$/i.test(r.ket || '') ? '' : r.ket;
-                  return (
-                    <tr key={r.id} className="hover:bg-sky-50/70 transition-colors">
-                      <td className="py-1 px-1.5 text-center whitespace-nowrap">
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold ${badgeColor}`}
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {loadingManifes ? (
+                  <tr>
+                    <td colSpan={14} className="p-4 text-center text-slate-500">
+                      Memuat data manifes dari Turso...
+                    </td>
+                  </tr>
+                ) : filteredManifes.length === 0 ? (
+                  <tr>
+                    <td colSpan={14} className="p-4 text-center text-slate-500">
+                      Tidak ada barang menunggu di gudang.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredManifes.map((r) => {
+                    const badgeColor =
+                      r.umurHari >= 5
+                        ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                        : r.umurHari >= 3
+                        ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                        : 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+                    const displayKet = /^\d{3}[A-Z]{2,5}$/i.test(r.ket || '') ? '' : r.ket;
+                    return (
+                      <tr key={r.id} className="hover:bg-sky-50/70 transition-colors">
+                        <td className="py-1 px-1.5 text-center whitespace-nowrap">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold ${badgeColor}`}
+                          >
+                            {r.umurHari} Hr
+                          </span>
+                        </td>
+                        <td className="py-1 px-1.5 whitespace-nowrap text-slate-700">
+                          {r.tglMasuk}
+                        </td>
+                        <td className="py-1 px-1.5 whitespace-nowrap font-bold text-sky-900">
+                          {r.resi}
+                        </td>
+                        <td
+                          title={r.pengirim}
+                          className="py-1 px-1.5 max-w-[155px] truncate text-slate-700"
                         >
-                          {r.umurHari} Hr
-                        </span>
-                      </td>
-                      <td className="py-1 px-1.5 whitespace-nowrap text-slate-700">
-                        {r.tglMasuk}
-                      </td>
-                      <td className="py-1 px-1.5 whitespace-nowrap font-bold text-sky-900">
-                        {r.resi}
-                      </td>
-                      <td
-                        title={r.pengirim}
-                        className="py-1 px-1.5 max-w-[155px] truncate text-slate-700"
-                      >
-                        {r.pengirim}
-                      </td>
-                      <td
-                        title={r.penerima}
-                        className="py-1 px-1.5 max-w-[165px] truncate font-semibold text-slate-900"
-                      >
-                        {r.penerima}
-                      </td>
-                      <td className="py-1 px-1.5 whitespace-nowrap text-slate-700">{r.tuj}</td>
-                      <td className="py-1 px-1 text-right whitespace-nowrap tabular-nums">
-                        {r.coly}
-                      </td>
-                      <td className="py-1 px-1 text-right whitespace-nowrap tabular-nums">
-                        {r.kg}
-                      </td>
-                      <td className="py-1 px-1 text-right whitespace-nowrap tabular-nums">
-                        {r.m3}
-                      </td>
-                      <td className="py-1 px-1.5 text-right whitespace-nowrap tabular-nums text-slate-700">
-                        {fmtRp(r.tunai)}
-                      </td>
-                      <td className="py-1 px-1.5 text-right whitespace-nowrap tabular-nums font-bold text-sky-950">
-                        {fmtRp(r.tujuan)}
-                      </td>
-                      <td className="py-1 px-1.5 text-right whitespace-nowrap tabular-nums text-slate-700">
-                        {fmtRp(r.va)}
-                      </td>
-                      <td
-                        title={displayKet}
-                        className="py-1 px-1.5 max-w-[110px] truncate text-amber-700 font-medium"
-                      >
-                        {displayKet || '-'}
-                      </td>
-                      <td className="py-1 px-1.5 text-center whitespace-nowrap">
-                        <button
-                          onClick={() =>
-                            setEditManifesItem({
-                              ...r,
-                              ket: displayKet,
-                            })
-                          }
-                          className="px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold cursor-pointer"
+                          {r.pengirim}
+                        </td>
+                        <td
+                          title={r.penerima}
+                          className="py-1 px-1.5 max-w-[165px] truncate font-semibold text-slate-900"
                         >
-                          ✏️ Edit
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                          {r.penerima}
+                        </td>
+                        <td className="py-1 px-1.5 whitespace-nowrap text-slate-700">{r.tuj}</td>
+                        <td className="py-1 px-1 text-right whitespace-nowrap tabular-nums">
+                          {r.coly}
+                        </td>
+                        <td className="py-1 px-1 text-right whitespace-nowrap tabular-nums">
+                          {r.kg}
+                        </td>
+                        <td className="py-1 px-1 text-right whitespace-nowrap tabular-nums">
+                          {r.m3}
+                        </td>
+                        <td className="py-1 px-1.5 text-right whitespace-nowrap tabular-nums text-slate-700">
+                          {fmtRp(r.tunai)}
+                        </td>
+                        <td className="py-1 px-1.5 text-right whitespace-nowrap tabular-nums font-bold text-sky-950">
+                          {fmtRp(r.tujuan)}
+                        </td>
+                        <td className="py-1 px-1.5 text-right whitespace-nowrap tabular-nums text-slate-700">
+                          {fmtRp(r.va)}
+                        </td>
+                        <td
+                          title={displayKet}
+                          className="py-1 px-1.5 max-w-[110px] truncate text-amber-700 font-medium"
+                        >
+                          {displayKet || '-'}
+                        </td>
+                        <td className="py-1 px-1.5 text-center whitespace-nowrap">
+                          <button
+                            onClick={() =>
+                              setEditManifesItem({
+                                ...r,
+                                ket: displayKet,
+                              })
+                            }
+                            className="px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold cursor-pointer"
+                          >
+                            ✏️ Edit
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
       <BuktiBayarThermalModal

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -17,10 +17,17 @@ export const metadata: Metadata = {
   description: 'Sistem Operasional, Distribusi, dan Rekap Kas Gudang Baraka Express',
 };
 
+export const viewport: Viewport = {
+  width: 1280,
+  initialScale: 1,
+  // opsional: biarkan user tetap bisa zoom cubit di HP
+  userScalable: true,
+};
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
+      lang="id"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">{children}</body>

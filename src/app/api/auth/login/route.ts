@@ -67,7 +67,7 @@ export async function POST(req: Request) {
       httpOnly: true,
       sameSite: 'lax',
       path: '/',
-      maxAge: 60 * 60 * 24 * 14, // 14 hari
+      maxAge: 60 * 60 * 12, // 12 jam (atau 60 * 60 * 24 untuk 1 hari)
     });
 
     return response;

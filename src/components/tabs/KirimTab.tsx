@@ -199,145 +199,149 @@ export default function KirimTab({
     }
   }
 
+  const totalOmsetKirim =
+    kirimSummary.totalOmsetKirim ??
+    Number(kirimSummary.totalTunaiLunas || 0) +
+      Number(kirimSummary.totalTunaiTagihan || 0) +
+      Number(kirimSummary.totalTunaiTransfer || 0) +
+      Number(kirimSummary.totalTujuan || 0) +
+      Number(kirimSummary.totalVa || 0);
+
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3.5 h-[calc(100vh-1.25rem)] overflow-hidden flex flex-col space-y-2.5">
-      {/* Header & Filter Rentang Tanggal + Pencarian */}
-      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <h2 className="font-extrabold text-sm text-blue-950">
-          📤 Data Barang Kirim — {activeCabang} (
-          {Number(kirimSummary.totalResi || 0).toLocaleString('id-ID')} Resi)
-        </h2>
+    <div className="bg-sky-100 flex-1 flex flex-col min-h-0 h-full overflow-hidden">
+      {/* HEADER + FILTER + RINGKASAN SATU BARIS (SENADA DENGAN DASHBOARD & TERIMA) */}
+      <div className="shrink-0">
+        {/* Baris 1: Judul, Filter Tanggal, Pencarian & Tombol */}
+        <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700">
+          <h2 className="font-extrabold text-sm tracking-tight text-white">
+            📤 Data Barang Kirim —{' '}
+            <span className="text-amber-300">{activeCabang}</span>{' '}
+            <span className="text-sky-200 font-bold text-xs">
+              ({Number(kirimSummary.totalResi || 0).toLocaleString('id-ID')} Resi)
+            </span>
+          </h2>
 
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          {CabangSelectorCompact}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <div className="bg-white/95 text-slate-900 rounded-lg px-0.5 py-0.5 shadow-xs">
+              {CabangSelectorCompact}
+            </div>
 
-          <div className="flex items-center gap-1 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1">
-            <span className="text-slate-500 font-semibold">Dari:</span>
+            <div className="flex items-center gap-1 bg-white/95 text-slate-900 rounded-lg px-2 py-1 shadow-xs">
+              <span className="text-slate-500 font-semibold">Dari:</span>
+              <input
+                type="date"
+                value={kirimStartDate}
+                onChange={(e) => {
+                  setKirimStartDate(e.target.value);
+                  setKirimPage(1);
+                }}
+                className="bg-transparent font-bold text-slate-800 focus:outline-none"
+              />
+              <span className="text-slate-400">s/d</span>
+              <input
+                type="date"
+                value={kirimEndDate}
+                onChange={(e) => {
+                  setKirimEndDate(e.target.value);
+                  setKirimPage(1);
+                }}
+                className="bg-transparent font-bold text-slate-800 focus:outline-none"
+              />
+            </div>
+
             <input
-              type="date"
-              value={kirimStartDate}
+              type="text"
+              value={kirimSearch}
               onChange={(e) => {
-                setKirimStartDate(e.target.value);
+                setKirimSearch(e.target.value);
                 setKirimPage(1);
               }}
-              className="bg-transparent font-bold text-slate-800 focus:outline-none"
+              placeholder="Cari resi / pengirim / penerima / tujuan..."
+              className="px-2.5 py-1.5 text-[11px] bg-white text-slate-900 placeholder:text-slate-400 border border-white/20 rounded-lg w-52 focus:outline-none focus:ring-1 focus:ring-amber-300"
             />
-            <span className="text-slate-400">s/d</span>
-            <input
-              type="date"
-              value={kirimEndDate}
-              onChange={(e) => {
-                setKirimEndDate(e.target.value);
-                setKirimPage(1);
-              }}
-              className="bg-transparent font-bold text-slate-800 focus:outline-none"
-            />
-          </div>
 
-          <input
-            type="text"
-            value={kirimSearch}
-            onChange={(e) => {
-              setKirimSearch(e.target.value);
-              setKirimPage(1);
-            }}
-            placeholder="Cari resi / pengirim / penerima / tujuan..."
-            className="px-2.5 py-1 border border-slate-300 rounded-lg w-52 focus:outline-none focus:border-blue-700"
-          />
-
-          {(kirimStartDate || kirimEndDate || kirimSearch) && (
-            <button
-              type="button"
-              onClick={() => {
-                setKirimStartDate('');
-                setKirimEndDate('');
-                setKirimSearch('');
-                setKirimPage(1);
-              }}
-              className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10px] cursor-pointer"
-            >
-              ✕ Reset
-            </button>
-          )}
-
-          <button
-            onClick={() => setOpenPasteKirim((v) => !v)}
-            className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3 py-1.5 rounded-lg text-xs cursor-pointer"
-          >
-            {openPasteKirim ? '✕ Tutup Form Paste' : '📤 + Input / Paste'}
-          </button>
-          <button
-            onClick={loadKirim}
-            className="bg-blue-800 hover:bg-blue-900 text-white font-bold px-3 py-1.5 rounded-lg text-xs cursor-pointer"
-          >
-            🔄 Muat Ulang
-          </button>
-        </div>
-      </div>
-
-      {/* Kartu Ringkasan Total Barang Kirim Tersimpan (7 Kartu) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px] shrink-0">
-        <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
-          <div className="text-slate-500">Total Resi / Coly</div>
-          <div className="font-extrabold text-slate-900 text-xs mt-0.5">
-            {Number(kirimSummary.totalResi || 0).toLocaleString('id-ID')} Resi /{' '}
-            {Number(kirimSummary.totalColy || 0).toLocaleString('id-ID')} Coly
-          </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
-            {Number(kirimSummary.totalKg || 0).toLocaleString('id-ID')} Kg •{' '}
-            {Number(kirimSummary.totalM3 || 0).toLocaleString('id-ID')} M3
-          </div>
-        </div>
-        <div className="p-2 rounded-lg bg-teal-50 border border-teal-200">
-          <div className="text-teal-700 font-semibold">Total Omset Kirim</div>
-          <div className="font-black text-teal-950 text-xs mt-0.5">
-            {fmtRp(
-              kirimSummary.totalOmsetKirim ??
-                Number(kirimSummary.totalTunaiLunas || 0) +
-                  Number(kirimSummary.totalTunaiTagihan || 0) +
-                  Number(kirimSummary.totalTunaiTransfer || 0) +
-                  Number(kirimSummary.totalTujuan || 0) +
-                  Number(kirimSummary.totalVa || 0)
+            {(kirimStartDate || kirimEndDate || kirimSearch) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setKirimStartDate('');
+                  setKirimEndDate('');
+                  setKirimSearch('');
+                  setKirimPage(1);
+                }}
+                className="px-2 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white font-bold text-[10px] cursor-pointer transition"
+              >
+                ✕ Reset
+              </button>
             )}
-          </div>
-          <div className="text-[10px] text-teal-700 mt-0.5">Tunai + Tujuan + VA</div>
-        </div>
-        <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
-          <div className="text-emerald-700">Tunai (LUNAS)</div>
-          <div className="font-extrabold text-emerald-900 text-xs mt-0.5">
-            {fmtRp(kirimSummary.totalTunaiLunas)}
-          </div>
-        </div>
-        <div className="p-2 rounded-lg bg-amber-50 border border-amber-200">
-          <div className="text-amber-700">Tunai (TAGIHAN)</div>
-          <div className="font-extrabold text-amber-900 text-xs mt-0.5">
-            {fmtRp(kirimSummary.totalTunaiTagihan)}
-          </div>
-        </div>
-        <div className="p-2 rounded-lg bg-sky-50 border border-sky-200">
-          <div className="text-sky-700">Tunai (TRANSFER)</div>
-          <div className="font-extrabold text-sky-900 text-xs mt-0.5">
-            {fmtRp(kirimSummary.totalTunaiTransfer)}
+
+            <button
+              onClick={() => setOpenPasteKirim((v) => !v)}
+              className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer transition"
+            >
+              {openPasteKirim ? '✕ Tutup Form Paste' : '📤 + Input / Paste'}
+            </button>
+            <button
+              onClick={loadKirim}
+              className="bg-sky-600 hover:bg-sky-500 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer transition"
+            >
+              🔄 Muat Ulang
+            </button>
           </div>
         </div>
-        <div className="p-2 rounded-lg bg-purple-50 border border-purple-200">
-          <div className="text-purple-700">Bayar Tujuan (COD)</div>
-          <div className="font-extrabold text-purple-900 text-xs mt-0.5">
-            {fmtRp(kirimSummary.totalTujuan)}
+
+        {/* Baris 2: Strip Ringkasan Rapat (Biru Muda) */}
+        <div className="px-4 py-1.5 bg-sky-100 text-slate-800 border-b border-sky-200 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+          <div>
+            <span className="text-slate-600 font-semibold">Total:</span>{' '}
+            <strong className="text-blue-950 font-black">
+              {Number(kirimSummary.totalResi || 0).toLocaleString('id-ID')} Resi /{' '}
+              {Number(kirimSummary.totalColy || 0).toLocaleString('id-ID')} Coly
+            </strong>
+            <span className="text-slate-500 ml-1">
+              ({Number(kirimSummary.totalKg || 0).toLocaleString('id-ID')} Kg •{' '}
+              {Number(kirimSummary.totalM3 || 0).toLocaleString('id-ID')} M3)
+            </span>
           </div>
-        </div>
-        <div className="p-2 rounded-lg bg-indigo-50 border border-indigo-200">
-          <div className="text-indigo-700">Bayar VA</div>
-          <div className="font-extrabold text-indigo-900 text-xs mt-0.5">
-            {fmtRp(kirimSummary.totalVa)}
+          <div>
+            <span className="text-teal-800 font-semibold">Omset Kirim:</span>{' '}
+            <strong className="text-teal-800 font-black">{fmtRp(totalOmsetKirim)}</strong>
+          </div>
+          <div>
+            <span className="text-emerald-800 font-semibold">Lunas:</span>{' '}
+            <strong className="text-emerald-700 font-black">
+              {fmtRp(kirimSummary.totalTunaiLunas)}
+            </strong>
+          </div>
+          <div>
+            <span className="text-amber-800 font-semibold">Tagihan:</span>{' '}
+            <strong className="text-amber-700 font-black">
+              {fmtRp(kirimSummary.totalTunaiTagihan)}
+            </strong>
+          </div>
+          <div>
+            <span className="text-sky-800 font-semibold">Transfer:</span>{' '}
+            <strong className="text-sky-700 font-black">
+              {fmtRp(kirimSummary.totalTunaiTransfer)}
+            </strong>
+          </div>
+          <div>
+            <span className="text-purple-800 font-semibold">COD:</span>{' '}
+            <strong className="text-purple-700 font-black">
+              {fmtRp(kirimSummary.totalTujuan)}
+            </strong>
+          </div>
+          <div>
+            <span className="text-indigo-800 font-semibold">VA:</span>{' '}
+            <strong className="text-indigo-700 font-black">{fmtRp(kirimSummary.totalVa)}</strong>
           </div>
         </div>
       </div>
 
-      {/* Area Scrollable: Form Paste + Pratinjau + Tabel Data Barang Kirim */}
-      <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
+      {/* Area Scrollable: Form Paste + Pratinjau + Tabel Data Barang Kirim (MENYATU PENUH) */}
+      <div className="flex-1 min-h-0 overflow-y-auto bg-white flex flex-col">
         {openPasteKirim && (
-          <div className="p-3 bg-slate-50 border border-slate-300 rounded-lg space-y-2">
+          <div className="p-3 bg-slate-50 border-b border-slate-300 space-y-2 shrink-0">
             <p className="text-[11px] text-slate-600">
               Urutan 14 kolom Excel:{' '}
               <code>
@@ -528,10 +532,10 @@ export default function KirimTab({
           </div>
         )}
 
-        {/* Tabel Data Barang Kirim Tersimpan */}
-        <div className="overflow-x-auto w-full border border-slate-200 rounded-lg">
+        {/* Tabel Data Barang Kirim Tersimpan (Edge-to-Edge) */}
+        <div className="overflow-x-auto w-full flex-1">
           <table className="w-full text-[11px] leading-tight border-collapse whitespace-nowrap">
-            <thead className="bg-blue-950 text-white sticky top-0 z-10">
+            <thead className="bg-sky-800 text-white sticky top-0 z-10">
               <tr>
                 <th className="py-1.5 px-1.5 text-left">Tgl Barang</th>
                 <th className="py-1.5 px-1.5 text-left">No. Resi</th>
@@ -633,8 +637,8 @@ export default function KirimTab({
       </div>
 
       {/* Bar Paginasi Barang Kirim */}
-      <div className="pt-1.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
-        <div className="text-slate-600">
+      <div className="px-4 py-1.5 bg-sky-100 border-t border-sky-200 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+        <div className="text-slate-700">
           Menampilkan{' '}
           <b>
             {kirimPagination.totalRows === 0
@@ -653,7 +657,7 @@ export default function KirimTab({
               setKirimPageSize(Number(e.target.value));
               setKirimPage(1);
             }}
-            className="px-2 py-1 border border-slate-300 rounded bg-white font-bold text-slate-700"
+            className="px-2 py-1 border border-sky-300 rounded bg-white font-bold text-slate-700"
           >
             <option value={50}>50 / hal</option>
             <option value={100}>100 / hal</option>
@@ -664,7 +668,7 @@ export default function KirimTab({
             type="button"
             disabled={kirimPagination.page <= 1}
             onClick={() => setKirimPage((p) => Math.max(1, p - 1))}
-            className="px-2.5 py-1 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
+            className="px-2.5 py-1 border border-sky-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
           >
             ‹ Sebelumnya
           </button>
@@ -675,7 +679,7 @@ export default function KirimTab({
             type="button"
             disabled={kirimPagination.page >= kirimPagination.totalPages}
             onClick={() => setKirimPage((p) => Math.min(kirimPagination.totalPages, p + 1))}
-            className="px-2.5 py-1 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
+            className="px-2.5 py-1 border border-sky-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
           >
             Berikutnya ›
           </button>

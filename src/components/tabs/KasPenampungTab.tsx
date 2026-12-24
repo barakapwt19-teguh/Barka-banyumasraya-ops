@@ -96,131 +96,116 @@ export default function KasPenampungTab({ fmtRp, notify }: KasPenampungTabProps)
   );
   const jadwalPusat: any[] = penData?.jadwalSetorPusatPerTanggal || [];
 
+  const belumSetorPusat = (penData?.jadwalSetorPusatPerTanggal || []).reduce(
+    (sum: number, j: any) => sum + Number(j.sisa || 0),
+    0
+  );
+  const totalSaldoPen = Number(penData?.summary?.totalSaldo || 0);
+  const selisihSaldo = totalSaldoPen - belumSetorPusat;
+
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-clip text-xs">
-      {/* STICKY HEADER KARTU TAB */}
-      <div className="sticky top-0 z-20 bg-slate-50/95 backdrop-blur border-b border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="font-extrabold text-sm text-blue-950">
-            🏦 Kas Penampung — {penBulan}
+    <div className="bg-sky-100 h-full w-full flex flex-col overflow-hidden text-xs">
+      {/* 1. HEADER UTAMA (TERKUNCI DIAM DI ATAS) */}
+      <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="font-extrabold text-sm text-white tracking-tight truncate">
+            🏦 Kas Penampung — <span className="text-amber-300">{penBulan}</span>
           </h2>
-          <p className="text-[10px] text-slate-500">
-            Pantau saldo cash &amp; rekening, pengeluaran &amp; lain-lain, estimasi kewajiban setor pusat (H+4) &amp; setor tunai bank.
-          </p>
+          <span className="hidden xl:inline text-[11px] text-sky-200/80">
+            • Saldo Cash &amp; Bank, Pengeluaran, Kewajiban Setor Pusat (H+4) &amp; Setor Tunai Bank
+          </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <input
-            type="month"
-            value={penBulan}
-            onChange={(e) => setPenBulan(e.target.value)}
-            className="px-2.5 py-1 border border-slate-300 rounded-lg font-bold bg-white"
-          />
+        <div className="flex items-center gap-1.5 text-[11px]">
+          <div className="flex items-center gap-1 bg-white/95 text-slate-900 rounded-lg px-2 py-1 shadow-xs">
+            <span className="text-slate-500 font-semibold">Periode:</span>
+            <input
+              type="month"
+              value={penBulan}
+              onChange={(e) => setPenBulan(e.target.value)}
+              className="bg-transparent font-extrabold text-slate-800 focus:outline-none"
+            />
+          </div>
           <button
             type="button"
             onClick={loadPenampung}
-            className="px-3 py-1 bg-blue-800 hover:bg-blue-900 text-white font-bold rounded-lg cursor-pointer"
+            className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-lg text-[11px] shadow-xs cursor-pointer transition"
           >
             🔄 Refresh
           </button>
         </div>
       </div>
 
-      {/* ISI KONTEN */}
-      <div className="p-3.5 space-y-3.5">
+      {/* 2. STRIP RINGKASAN 1 BARIS (BIRU MUDA, TERKUNCI DIAM) */}
+      {penData?.summary && (
+        <div className="bg-sky-100 border-b border-sky-200 px-4 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] tabular-nums shrink-0">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <div>
+              <span className="text-emerald-800 font-bold">Cash:</span>{' '}
+              <strong className="text-emerald-950 font-black">
+                {fmtRp(penData.summary.saldoCash)}
+              </strong>
+            </div>
+            <div>
+              <span className="text-sky-800 font-bold">Rekening:</span>{' '}
+              <strong className="text-sky-950 font-black">
+                {fmtRp(penData.summary.saldoRekening)}
+              </strong>
+            </div>
+            <div className="px-2 py-0.5 rounded bg-blue-950 text-white">
+              <span className="text-sky-200 font-semibold">Total Saldo:</span>{' '}
+              <strong className="font-black">{fmtRp(penData.summary.totalSaldo)}</strong>
+            </div>
+            <div>
+              <span className="text-amber-800 font-bold">Pengeluaran:</span>{' '}
+              <strong className="text-amber-950 font-black">
+                {fmtRp(penData.summary.totalKeluarNonGudang)}
+              </strong>
+            </div>
+            <div>
+              <span className="text-indigo-800 font-bold">Setor Pusat:</span>{' '}
+              <strong className="text-indigo-950 font-black">
+                {fmtRp(penData.summary.totalSetorPusat)}
+              </strong>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div>
+              <span className="text-rose-800 font-bold">Belum Setor (6 Cabang):</span>{' '}
+              <strong className="text-rose-700 font-black">{fmtRp(belumSetorPusat)}</strong>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded font-black text-[10.5px] ${
+                selisihSaldo >= 0
+                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                  : 'bg-rose-100 text-rose-800 border border-rose-200'
+              }`}
+            >
+              Selisih: {selisihSaldo >= 0 ? '+' : ''}
+              {fmtRp(selisihSaldo)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* 3. ISI KONTEN (EDGE-TO-EDGE, SCROLL DI DALAM) */}
+      <div className="flex-1 min-h-0 overflow-auto bg-white">
         {!penData?.summary ? (
-          <div className="p-6 text-center text-slate-400">
+          <div className="p-8 text-center text-slate-500 font-semibold">
             {loadingPen ? 'Memuat data Kas Penampung...' : 'Belum ada data untuk periode ini.'}
           </div>
         ) : (
-          <>
-            {/* 6 KARTU RINGKASAN */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-              <div className="bg-gradient-to-br from-white to-emerald-50/80 p-3 rounded-xl border border-emerald-200">
-                <p className="text-[10px] font-bold text-slate-500">Saldo Cash (Tunai)</p>
-                <p className="text-base font-black text-emerald-700 mt-1">
-                  {fmtRp(penData.summary.saldoCash)}
-                </p>
-                <p className="text-[9px] text-slate-400 mt-0.5">
-                  Masuk {fmtRp(penData.summary.totalSetorCashCabang)} − Bank {fmtRp(penData.summary.totalSetorBank)}
-                </p>
-              </div>
-
-              <div className="bg-gradient-to-br from-white to-sky-50/80 p-3 rounded-xl border border-sky-200">
-                <p className="text-[10px] font-bold text-slate-500">Saldo Rekening (Bank)</p>
-                <p className="text-base font-black text-sky-800 mt-1">
-                  {fmtRp(penData.summary.saldoRekening)}
-                </p>
-                <p className="text-[9px] text-slate-400 mt-0.5">
-                  TF Cabang + Setor − Keluar − Pusat
-                </p>
-              </div>
-
-              <div className="bg-gradient-to-r from-blue-950 to-sky-900 text-white p-3 rounded-xl shadow-sm">
-                <p className="text-[10px] font-bold text-sky-200 uppercase">Total Saldo</p>
-                <p className="text-base font-black mt-1">
-                  {fmtRp(penData.summary.totalSaldo)}
-                </p>
-                <p className="text-[9px] text-sky-200/90 mt-0.5">Cash + Rekening Bank</p>
-              </div>
-
-              <div className="bg-gradient-to-br from-white to-amber-50/80 p-3 rounded-xl border border-amber-200">
-                <p className="text-[10px] font-bold text-slate-500">Total Pengeluaran</p>
-                <p className="text-base font-black text-amber-700 mt-1">
-                  {fmtRp(penData.summary.totalKeluarNonGudang)}
-                </p>
-                <p className="text-[9px] text-slate-400 mt-0.5">Armada, Cicilan, ATK, dll</p>
-              </div>
-
-              <div className="bg-gradient-to-br from-white to-indigo-50/80 p-3 rounded-xl border border-indigo-200">
-                <p className="text-[10px] font-bold text-slate-500">Total Setor Pusat</p>
-                <p className="text-base font-black text-indigo-800 mt-1">
-                  {fmtRp(penData.summary.totalSetorPusat)}
-                </p>
-                <p className="text-[9px] text-rose-600 font-bold mt-0.5">
-                  Sisa H+4: {fmtRp(Math.round(penData.summary.sisaKewajibanJatuhTempoH4))}
-                </p>
-              </div>
-
-              <div className="bg-gradient-to-br from-white to-rose-50/80 p-3 rounded-xl border border-rose-200 flex flex-col justify-between">
-                <p className="text-[10px] font-bold text-rose-800">
-                  Belum Setor Pusat (6 Cabang)
-                </p>
-                {(() => {
-                  const belumSetorPusat = (penData.jadwalSetorPusatPerTanggal || []).reduce(
-                    (sum: number, j: any) => sum + Number(j.sisa || 0),
-                    0
-                  );
-                  const totalSaldoPen = Number(penData.summary.totalSaldo || 0);
-                  const selisih = totalSaldoPen - belumSetorPusat;
-                  return (
-                    <>
-                      <p className="text-base font-black text-rose-700 mt-1">
-                        {fmtRp(belumSetorPusat)}
-                      </p>
-                      <p
-                        className={`text-[9px] font-extrabold mt-0.5 ${
-                          selisih >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                        }`}
-                      >
-                        Total Saldo − Total Kewajiban = {selisih >= 0 ? '+' : ''}
-                        {fmtRp(selisih)}
-                      </p>
-                    </>
-                  );
-                })()}
-              </div>
-            </div>
-
+          <div className="divide-y divide-sky-200">
             {/* BARIS 1: REKAP SETORAN CABANG (KIRI) | PENGELUARAN & LAIN-LAIN (KANAN) */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-              <div className="lg:col-span-5 border border-slate-200 rounded-lg overflow-hidden">
-                <div className="bg-slate-50 px-3 py-2 border-b font-extrabold text-blue-950">
+            <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-sky-200">
+              <div className="lg:col-span-5 flex flex-col">
+                <div className="bg-slate-100 px-3 py-1.5 border-b border-slate-200 font-extrabold text-blue-950 text-[11px]">
                   📥 Rekap Setoran Cabang ke Penampung
                 </div>
                 <div className="overflow-auto">
                   <table className="w-full border-collapse text-[11px] whitespace-nowrap">
-                    <thead className="bg-blue-950 text-white">
+                    <thead className="bg-sky-800 text-white">
                       <tr>
                         <th className="p-2 text-left">Cabang</th>
                         <th className="p-2 text-right">Setor Cash</th>
@@ -230,11 +215,11 @@ export default function KasPenampungTab({ fmtRp, notify }: KasPenampungTabProps)
                     </thead>
                     <tbody className="divide-y divide-slate-200">
                       {(penData.rekapPerCabang || []).map((c: any) => (
-                        <tr key={c.cabang} className="hover:bg-slate-50">
-                          <td className="p-2 font-bold text-blue-950">{c.cabang}</td>
-                          <td className="p-2 text-right">{fmtRp(c.setorCash)}</td>
-                          <td className="p-2 text-right">{fmtRp(c.setorTransfer)}</td>
-                          <td className="p-2 text-right font-extrabold text-emerald-700">
+                        <tr key={c.cabang} className="hover:bg-sky-50/60">
+                          <td className="p-1.5 font-bold text-blue-950">{c.cabang}</td>
+                          <td className="p-1.5 text-right">{fmtRp(c.setorCash)}</td>
+                          <td className="p-1.5 text-right">{fmtRp(c.setorTransfer)}</td>
+                          <td className="p-1.5 text-right font-extrabold text-emerald-700">
                             {fmtRp(c.totalMasuk)}
                           </td>
                         </tr>
@@ -244,12 +229,12 @@ export default function KasPenampungTab({ fmtRp, notify }: KasPenampungTabProps)
                 </div>
               </div>
 
-              <div className="lg:col-span-7 border border-amber-200 rounded-lg overflow-hidden flex flex-col">
-                <div className="bg-amber-50/70 px-3 py-2 border-b border-amber-200 flex items-center justify-between">
+              <div className="lg:col-span-7 flex flex-col">
+                <div className="bg-amber-50/80 px-3 py-1.5 border-b border-amber-200 flex items-center justify-between text-[11px]">
                   <span className="font-extrabold text-amber-950">
                     💸 Pengeluaran &amp; Lain-lain ({pengeluaranRows.length})
                   </span>
-                  <span className="text-[11px] font-black text-amber-800">
+                  <span className="font-black text-amber-800">
                     {fmtRp(penData.summary.totalKeluarNonGudang)}
                   </span>
                 </div>
@@ -329,8 +314,8 @@ export default function KasPenampungTab({ fmtRp, notify }: KasPenampungTabProps)
                           const isFromArmada = String(m.externalRef || '').startsWith('ARM-MNT-');
                           return (
                             <tr key={m.id} className="hover:bg-amber-50/30">
-                              <td className="p-2 font-semibold">{m.tanggal}</td>
-                              <td className="p-2">
+                              <td className="p-1.5 font-semibold">{m.tanggal}</td>
+                              <td className="p-1.5">
                                 <span
                                   className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold ${
                                     m.kategori === 'PERAWATAN ARMADA'
@@ -343,7 +328,7 @@ export default function KasPenampungTab({ fmtRp, notify }: KasPenampungTabProps)
                                   {m.kategori}
                                 </span>
                               </td>
-                              <td className="p-2">
+                              <td className="p-1.5">
                                 {m.uraian}
                                 {isFromArmada && (
                                   <span className="ml-1 px-1 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 text-[9px] font-bold">
@@ -351,8 +336,8 @@ export default function KasPenampungTab({ fmtRp, notify }: KasPenampungTabProps)
                                   </span>
                                 )}
                               </td>
-                              <td className="p-2 text-right font-extrabold">{fmtRp(m.nominal)}</td>
-                              <td className="p-2 text-center">
+                              <td className="p-1.5 text-right font-extrabold">{fmtRp(m.nominal)}</td>
+                              <td className="p-1.5 text-center">
                                 {isFromArmada ? (
                                   <span className="text-[10px] text-slate-400">Via Armada</span>
                                 ) : (
@@ -376,13 +361,13 @@ export default function KasPenampungTab({ fmtRp, notify }: KasPenampungTabProps)
             </div>
 
             {/* BARIS 2: SETOR PUSAT H+4 (KIRI) | SETOR TUNAI BANK (KANAN) */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              <div className="border border-indigo-200 rounded-lg overflow-hidden">
-                <div className="bg-indigo-50/70 px-3 py-2 border-b border-indigo-200 flex items-center justify-between">
+            <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-sky-200">
+              <div className="flex flex-col">
+                <div className="bg-indigo-50/80 px-3 py-1.5 border-b border-indigo-200 flex items-center justify-between text-[11px]">
                   <span className="font-extrabold text-indigo-950">
                     📤 Setor ke Pusat — Estimasi Jatuh Tempo H+4 ({penBulan})
                   </span>
-                  <span className="text-[11px] font-black text-indigo-800">
+                  <span className="font-black text-indigo-800">
                     Sudah: {fmtRp(penData.summary.totalSetorPusat)}
                   </span>
                 </div>
@@ -461,17 +446,23 @@ export default function KasPenampungTab({ fmtRp, notify }: KasPenampungTabProps)
                       ) : (
                         jadwalPusat.map((j: any) => (
                           <tr key={j.key || j.tglJatuhTempoISO} className="hover:bg-indigo-50/30">
-                            <td className="p-2 font-bold text-indigo-950">
+                            <td className="p-1.5 font-bold text-indigo-950">
                               {j.tglJatuhTempo}
                               <span className="block text-[9px] text-slate-400 font-normal">
                                 Trx: {j.tglTransaksi}
                               </span>
                             </td>
-                            <td className="p-2 text-[10px] font-bold text-slate-600">{j.cabang || '-'}</td>
-                            <td className="p-2 text-right font-semibold">{fmtRp(j.kewajiban)}</td>
-                            <td className="p-2 text-right font-bold text-emerald-700">{fmtRp(j.sudahSetor)}</td>
-                            <td className="p-2 text-right font-black text-rose-700">{fmtRp(Math.max(0, j.sisa))}</td>
-                            <td className="p-2 text-center">
+                            <td className="p-1.5 text-[10px] font-bold text-slate-600">
+                              {j.cabang || '-'}
+                            </td>
+                            <td className="p-1.5 text-right font-semibold">{fmtRp(j.kewajiban)}</td>
+                            <td className="p-1.5 text-right font-bold text-emerald-700">
+                              {fmtRp(j.sudahSetor)}
+                            </td>
+                            <td className="p-1.5 text-right font-black text-rose-700">
+                              {fmtRp(Math.max(0, j.sisa))}
+                            </td>
+                            <td className="p-1.5 text-center">
                               <span
                                 className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
                                   j.sisa <= 0
@@ -521,12 +512,12 @@ export default function KasPenampungTab({ fmtRp, notify }: KasPenampungTabProps)
                 )}
               </div>
 
-              <div className="border border-teal-200 rounded-lg overflow-hidden">
-                <div className="bg-teal-50/70 px-3 py-2 border-b border-teal-200 flex items-center justify-between">
+              <div className="flex flex-col">
+                <div className="bg-teal-50/80 px-3 py-1.5 border-b border-teal-200 flex items-center justify-between text-[11px]">
                   <span className="font-extrabold text-teal-950">
                     🏧 Setor Tunai ke Bank ({setorBankRows.length})
                   </span>
-                  <span className="text-[11px] font-black text-teal-800">
+                  <span className="font-black text-teal-800">
                     {fmtRp(penData.summary.totalSetorBank)}
                   </span>
                 </div>
@@ -591,12 +582,12 @@ export default function KasPenampungTab({ fmtRp, notify }: KasPenampungTabProps)
                       ) : (
                         setorBankRows.map((m: any) => (
                           <tr key={m.id} className="hover:bg-teal-50/30">
-                            <td className="p-2 font-semibold">{m.tanggal}</td>
-                            <td className="p-2">{m.uraian}</td>
-                            <td className="p-2 text-right font-extrabold text-teal-800">
+                            <td className="p-1.5 font-semibold">{m.tanggal}</td>
+                            <td className="p-1.5">{m.uraian}</td>
+                            <td className="p-1.5 text-right font-extrabold text-teal-800">
                               {fmtRp(m.nominal)}
                             </td>
-                            <td className="p-2 text-center">
+                            <td className="p-1.5 text-center">
                               <button
                                 type="button"
                                 onClick={() => hapusPenampung(m.id)}
@@ -613,7 +604,7 @@ export default function KasPenampungTab({ fmtRp, notify }: KasPenampungTabProps)
                 </div>
               </div>
             </div>
-          </>
+          </div>
         )}
       </div>
     </div>

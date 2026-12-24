@@ -123,26 +123,25 @@ export default function LaporanTab({
   const totKewajiban = Number(lapDailyTotals?.kewajibanSetor || 0);
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-300 shadow-sm overflow-hidden h-[calc(100vh-1.25rem)] flex flex-col text-xs">
-      {/* 1. HEADER KARTU SLATE-BLUE (TERKUNCI DI ATAS) */}
-      <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
-        <div>
-          <h2 className="font-extrabold text-sm text-white tracking-tight">
+    <div className="bg-sky-100 h-full w-full flex flex-col overflow-hidden text-xs">
+      {/* 1. HEADER UTAMA (TERKUNCI DIAM DI ATAS) */}
+      <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="font-extrabold text-sm text-white tracking-tight truncate">
             📊 Laporan Bulanan &amp; Rekapitulasi Omset —{' '}
-            {activeCabang === 'ALL' ? 'GABUNGAN 6 CABANG' : activeCabang}{' '}
-            <span className="text-amber-300">({lapBulan})</span>
+            <span className="text-amber-300">
+              {activeCabang === 'ALL' ? 'GABUNGAN 6 CABANG' : activeCabang}
+            </span>{' '}
+            <span className="text-sky-200 font-bold text-xs">({lapBulan})</span>
           </h2>
-          <p className="text-[11px] text-slate-300">
-            Ringkasan Omset Barang Terima &amp; Kirim, Input Penyesuaian &amp; Rincian Harian 1 Bulan Penuh.
-          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="bg-white/95 text-slate-900 rounded-lg px-1 py-0.5 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <div className="bg-white/95 text-slate-900 rounded-lg px-0.5 py-0.5 shadow-xs">
             {CabangSelectorCompact}
           </div>
-          <div className="flex items-center gap-1.5 bg-white/10 border border-white/20 rounded-lg px-2.5 py-1">
-            <label className="font-bold text-sky-200 text-[11px]">Periode:</label>
+          <div className="flex items-center gap-1 bg-white/95 text-slate-900 rounded-lg px-2 py-1 shadow-xs">
+            <span className="text-slate-500 font-semibold">Periode:</span>
             <input
               type="month"
               value={lapBulan}
@@ -153,7 +152,7 @@ export default function LaporanTab({
                   setLapDailyAdjForm((prev) => ({ ...prev, tanggal: `${val}-01` }));
                 }
               }}
-              className="bg-transparent font-extrabold text-white text-[11px] focus:outline-none [color-scheme:dark]"
+              className="bg-transparent font-extrabold text-slate-800 focus:outline-none"
             />
           </div>
           <button
@@ -165,222 +164,105 @@ export default function LaporanTab({
         </div>
       </div>
 
-      {/* 2. RINGKASAN OMSET & FORM INPUT PENYESUAIAN */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 bg-slate-50/80 border-b border-slate-300 divide-y xl:divide-y-0 xl:divide-x divide-slate-200 shrink-0">
-        {/* KOLOM 1: OMSET BARANG TERIMA */}
-        <div className="xl:col-span-3 px-3 py-2 flex flex-col justify-between">
+      {/* 2. STRIP RINGKASAN & FORM PENYESUAIAN RAPAT (BIRU MUDA, TERKUNCI DIAM) */}
+      <div className="bg-sky-100 border-b border-sky-200 px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 shrink-0">
+        {/* Kiri: Ringkasan Angka 1 Baris */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] tabular-nums">
           <div>
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-extrabold text-sky-900 uppercase tracking-tight">
-                📥 Omset Barang Terima
-              </span>
-              <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 text-[9.5px] font-bold">
-                {Number(volTerima.resi || 0).toLocaleString('id-ID')} Resi •{' '}
-                {Number(volTerima.coly || 0).toLocaleString('id-ID')} Coly
-              </span>
-            </div>
-            <div className="mt-1 flex items-baseline justify-between gap-1">
-              <span className="text-[15px] font-black text-sky-950 tabular-nums">
-                {fmtRp(totTerima)}
-              </span>
-              <span className="text-[9.5px] text-slate-500 font-semibold">
-                {Number(volTerima.kg || 0).toLocaleString('id-ID')} Kg •{' '}
-                {Number(volTerima.m3 || 0).toLocaleString('id-ID')} M3
-              </span>
-            </div>
+            <span className="text-sky-900 font-bold">📥 Terima:</span>{' '}
+            <strong className="text-sky-950 font-black">{fmtRp(totTerima)}</strong>
+            <span className="text-[10px] text-slate-500 ml-1">
+              ({Number(volTerima.resi || 0).toLocaleString('id-ID')} resi)
+            </span>
           </div>
-          <div className="mt-1 pt-1 border-t border-slate-200/80 grid grid-cols-3 gap-1 text-[9.5px]">
-            <div>
-              <span className="text-slate-500 block">Tunai</span>
-              <span className="font-bold text-slate-800 tabular-nums">
-                {fmtRp(Number(lapDailyTotals?.terimaTunai || 0))}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block">Tujuan</span>
-              <span className="font-bold text-slate-800 tabular-nums">
-                {fmtRp(Number(lapDailyTotals?.terimaTujuan || 0))}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block">VA</span>
-              <span className="font-bold text-slate-800 tabular-nums">
-                {fmtRp(Number(lapDailyTotals?.terimaVa || 0))}
-              </span>
-            </div>
+          <div>
+            <span className="text-teal-900 font-bold">📤 Kirim:</span>{' '}
+            <strong className="text-teal-950 font-black">{fmtRp(totKirim)}</strong>
+            <span className="text-[10px] text-slate-500 ml-1">
+              ({Number(volKirim.resi || 0).toLocaleString('id-ID')} resi)
+            </span>
+          </div>
+          <div>
+            <span className="text-blue-900 font-bold">💰 Total:</span>{' '}
+            <strong className="text-blue-950 font-black">{fmtRp(totPendapatan)}</strong>
+          </div>
+          <div>
+            <span className="text-emerald-800 font-bold">Fee:</span>{' '}
+            <strong className="text-emerald-700 font-black">{fmtRp(Math.round(totFee))}</strong>
+          </div>
+          <div>
+            <span className="text-purple-800 font-bold">Penyesuaian:</span>{' '}
+            <strong className="text-purple-900 font-black">
+              {fmtRp(Math.round(totPenyesuaian))}
+            </strong>
+          </div>
+          <div>
+            <span className="text-indigo-800 font-bold">Kewajiban Setor:</span>{' '}
+            <strong className="text-indigo-950 font-black">
+              {fmtRp(Math.round(totKewajiban))}
+            </strong>
           </div>
         </div>
 
-        {/* KOLOM 2: OMSET BARANG KIRIM */}
-        <div className="xl:col-span-3 px-3 py-2 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-extrabold text-teal-900 uppercase tracking-tight">
-                📤 Omset Barang Kirim
-              </span>
-              <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-900 text-[9.5px] font-bold">
-                {Number(volKirim.resi || 0).toLocaleString('id-ID')} Resi •{' '}
-                {Number(volKirim.coly || 0).toLocaleString('id-ID')} Coly
-              </span>
-            </div>
-            <div className="mt-1 flex items-baseline justify-between gap-1">
-              <span className="text-[15px] font-black text-teal-950 tabular-nums">
-                {fmtRp(totKirim)}
-              </span>
-              <span className="text-[9.5px] text-slate-500 font-semibold">
-                {Number(volKirim.kg || 0).toLocaleString('id-ID')} Kg •{' '}
-                {Number(volKirim.m3 || 0).toLocaleString('id-ID')} M3
-              </span>
-            </div>
-          </div>
-          <div className="mt-1 pt-1 border-t border-slate-200/80 grid grid-cols-3 gap-1 text-[9.5px]">
-            <div>
-              <span className="text-slate-500 block">Tunai</span>
-              <span className="font-bold text-slate-800 tabular-nums">
-                {fmtRp(Number(lapDailyTotals?.kirimTunai || 0))}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block">Tujuan</span>
-              <span className="font-bold text-slate-800 tabular-nums">
-                {fmtRp(Number(lapDailyTotals?.kirimTujuan || 0))}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block">VA</span>
-              <span className="font-bold text-slate-800 tabular-nums">
-                {fmtRp(Number(lapDailyTotals?.kirimVa || 0))}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* KOLOM 3: TOTAL PENDAPATAN, FEE & KEWAJIBAN SETOR */}
-        <div className="xl:col-span-3 px-3 py-2 flex flex-col justify-between bg-blue-50/40">
-          <div>
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-extrabold text-blue-950 uppercase tracking-tight">
-                💰 Total Pendapatan &amp; Setor
-              </span>
-              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[9.5px] font-bold">
-                Fee: {fmtRp(Math.round(totFee))}
-              </span>
-            </div>
-            <div className="mt-1 flex items-baseline justify-between gap-1">
-              <span className="text-[15px] font-black text-blue-950 tabular-nums">
-                {fmtRp(totPendapatan)}
-              </span>
-              <span className="text-[9.5px] font-bold text-purple-800">
-                Penyesuaian: {fmtRp(Math.round(totPenyesuaian))}
-              </span>
-            </div>
-          </div>
-          <div className="mt-1 pt-1 border-t border-slate-200/80 grid grid-cols-3 gap-1 text-[9.5px]">
-            <div>
-              <span className="text-slate-500 block">Fee Terima</span>
-              <span className="font-bold text-emerald-700 tabular-nums">
-                {fmtRp(Math.round(Number(lapDailyTotals?.feeTerima || 0)))}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block">Fee Kirim</span>
-              <span className="font-bold text-emerald-700 tabular-nums">
-                {fmtRp(Math.round(Number(lapDailyTotals?.feeKirim || 0)))}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block">Kewajiban Setor</span>
-              <span className="font-extrabold text-blue-900 tabular-nums">
-                {fmtRp(Math.round(totKewajiban))}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* KOLOM 4: FORM INPUT PENYESUAIAN HARIAN */}
+        {/* Kanan: Form Input Penyesuaian Setoran Ringkas */}
         <form
           onSubmit={tambahPenyesuaianHarian}
-          className="xl:col-span-3 px-3 py-2 bg-purple-50/50 flex flex-col justify-between gap-1.5"
+          className="flex flex-wrap items-center gap-1 text-[10.5px]"
         >
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] font-extrabold text-purple-950 uppercase tracking-tight">
-              📝 Input Penyesuaian Setoran
-            </span>
-            <span className="text-[9px] text-purple-700 font-semibold whitespace-nowrap">
-              (+ tambah / − kurang)
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            <input
-              type="date"
-              required
-              value={lapDailyAdjForm.tanggal}
-              onChange={(e) => setLapDailyAdjForm({ ...lapDailyAdjForm, tanggal: e.target.value })}
-              disabled={activeCabang === 'ALL'}
-              className="w-full min-w-0 px-1.5 py-1 border border-slate-300 rounded bg-white text-[10.5px] font-bold text-slate-800"
-            />
-            <select
-              value={lapDailyAdjForm.kategori}
-              onChange={(e) => setLapDailyAdjForm({ ...lapDailyAdjForm, kategori: e.target.value })}
-              disabled={activeCabang === 'ALL'}
-              className="w-full min-w-0 px-1.5 py-1 border border-slate-300 rounded bg-white text-[10.5px] font-bold text-slate-800"
-            >
-              <option value="ORDER ATK">Order ATK &amp; Barcode</option>
-              <option value="CICILAN KENDARAAN">Cicilan Kendaraan</option>
-              <option value="KLAIM BARANG">Klaim Barang (-)</option>
-              <option value="PENYESUAIAN LAIN">Penyesuaian Lain</option>
-            </select>
-          </div>
-
-          <div className="grid grid-cols-12 gap-1">
-            <input
-              type="number"
-              required
-              placeholder="Nominal"
-              value={lapDailyAdjForm.nominal}
-              onChange={(e) => setLapDailyAdjForm({ ...lapDailyAdjForm, nominal: e.target.value })}
-              disabled={activeCabang === 'ALL'}
-              className="col-span-4 min-w-0 px-1.5 py-1 border border-slate-300 rounded bg-white text-[10.5px] font-extrabold text-right text-slate-900"
-            />
-            <input
-              type="text"
-              placeholder="Keterangan..."
-              value={lapDailyAdjForm.keterangan}
-              onChange={(e) =>
-                setLapDailyAdjForm({ ...lapDailyAdjForm, keterangan: e.target.value })
-              }
-              disabled={activeCabang === 'ALL'}
-              className="col-span-5 min-w-0 px-1.5 py-1 border border-slate-300 rounded bg-white text-[10.5px] text-slate-800"
-            />
-            <button
-              type="submit"
-              disabled={savingDailyAdj || activeCabang === 'ALL'}
-              title={
-                activeCabang === 'ALL'
-                  ? 'Pilih cabang spesifik untuk input penyesuaian'
-                  : 'Simpan penyesuaian'
-              }
-              className="col-span-3 px-1.5 py-1 bg-purple-800 hover:bg-purple-900 disabled:bg-slate-400 text-white font-bold rounded text-[10.5px] cursor-pointer truncate"
-            >
-              {savingDailyAdj ? '...' : '+ Simpan'}
-            </button>
-          </div>
+          <span className="font-extrabold text-purple-950 mr-0.5">📝 Adj:</span>
+          <input
+            type="date"
+            required
+            value={lapDailyAdjForm.tanggal}
+            onChange={(e) => setLapDailyAdjForm({ ...lapDailyAdjForm, tanggal: e.target.value })}
+            disabled={activeCabang === 'ALL'}
+            className="px-1.5 py-1 border border-sky-300 rounded bg-white font-bold text-slate-800"
+          />
+          <select
+            value={lapDailyAdjForm.kategori}
+            onChange={(e) => setLapDailyAdjForm({ ...lapDailyAdjForm, kategori: e.target.value })}
+            disabled={activeCabang === 'ALL'}
+            className="px-1.5 py-1 border border-sky-300 rounded bg-white font-bold text-slate-800"
+          >
+            <option value="ORDER ATK">Order ATK &amp; Barcode</option>
+            <option value="CICILAN KENDARAAN">Cicilan Kendaraan</option>
+            <option value="KLAIM BARANG">Klaim Barang (-)</option>
+            <option value="PENYESUAIAN LAIN">Penyesuaian Lain</option>
+          </select>
+          <input
+            type="number"
+            required
+            placeholder="Nominal"
+            value={lapDailyAdjForm.nominal}
+            onChange={(e) => setLapDailyAdjForm({ ...lapDailyAdjForm, nominal: e.target.value })}
+            disabled={activeCabang === 'ALL'}
+            className="w-24 px-1.5 py-1 border border-sky-300 rounded bg-white font-extrabold text-right text-slate-900"
+          />
+          <input
+            type="text"
+            placeholder="Keterangan..."
+            value={lapDailyAdjForm.keterangan}
+            onChange={(e) => setLapDailyAdjForm({ ...lapDailyAdjForm, keterangan: e.target.value })}
+            disabled={activeCabang === 'ALL'}
+            className="w-32 px-1.5 py-1 border border-sky-300 rounded bg-white text-slate-800"
+          />
+          <button
+            type="submit"
+            disabled={savingDailyAdj || activeCabang === 'ALL'}
+            title={
+              activeCabang === 'ALL'
+                ? 'Pilih cabang spesifik untuk input penyesuaian'
+                : 'Simpan penyesuaian'
+            }
+            className="px-2.5 py-1 bg-purple-800 hover:bg-purple-900 disabled:bg-slate-400 text-white font-bold rounded cursor-pointer"
+          >
+            {savingDailyAdj ? '...' : '+ Simpan'}
+          </button>
         </form>
       </div>
 
-      {/* 3. SUB-HEADER TABEL HARIAN */}
-      <div className="bg-slate-100 px-3.5 py-1.5 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <span className="font-extrabold text-slate-800 text-[11px]">
-          📅 Rincian Harian Omset, Fee, Penyesuaian &amp; Kewajiban Setor ({lapBulan})
-        </span>
-        <span className="text-[10px] text-slate-600 font-medium">
-          Kewajiban Setor = (Tujuan Terima − Fee Terima) + (Tunai Kirim − Fee Kirim) + Penyesuaian
-        </span>
-      </div>
-
-      {/* 4. TABEL REKAP HARIAN 1 BULAN PENUH */}
-      <div className="overflow-auto flex-1 min-h-0">
+      {/* 3. TABEL REKAP HARIAN 1 BULAN PENUH (EDGE-TO-EDGE) */}
+      <div className="overflow-auto flex-1 min-h-0 bg-white">
         <table className="w-full table-fixed border-collapse whitespace-nowrap text-[10px]">
           <colgroup>
             <col className="w-[62px]" />

@@ -192,7 +192,7 @@ export default function DashboardTab({
   ];
 
   return (
-    <div className="bg-slate-100 rounded-2xl border border-slate-300 shadow-sm overflow-hidden flex-1 flex flex-col min-h-0">
+    <div className="bg-sky-100 overflow-hidden flex-1 flex flex-col min-h-0">
       {/* 1. HEADER PAPAN INFORMASI & SAPAAN */}
       <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-4 border-b border-slate-700">
         <div>
@@ -224,16 +224,16 @@ export default function DashboardTab({
         </div>
       </div>
 
-      {/* 2. TICKER INFORMASI BERJALAN (TANPA LABEL PENGUMUMAN) */}
-      <div className="bg-slate-900 text-amber-200 px-4 py-1.5 flex items-center border-b border-slate-700 text-[11px]">
+      {/* 2. TICKER INFORMASI BERJALAN */}
+      <div className="bg-sky-200/90 text-sky-950 px-4 py-2 flex items-center border-b border-sky-300 text-xs">
         <div className="overflow-hidden whitespace-nowrap flex-1">
-          <div className="animate-baraka-marquee font-semibold">
-            <div className="flex items-center gap-10 pr-10">
+          <div className="animate-baraka-marquee font-bold">
+            <div className="flex items-center gap-12 pr-12">
               {tickerItems.map((msg, idx) => (
                 <span key={`a-${idx}`}>{msg}</span>
               ))}
             </div>
-            <div className="flex items-center gap-10 pr-10" aria-hidden="true">
+            <div className="flex items-center gap-12 pr-12" aria-hidden="true">
               {tickerItems.map((msg, idx) => (
                 <span key={`b-${idx}`}>{msg}</span>
               ))}
@@ -243,9 +243,9 @@ export default function DashboardTab({
       </div>
 
       {/* 3. RINGKASAN OPERASIONAL 3 KOLOM */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 bg-white border-b border-slate-300 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+      <div className="p-4 pb-0 grid grid-cols-1 lg:grid-cols-3 gap-3 bg-sky-100">
         {/* KOLOM 1: WAITING LIST BARANG TERIMA */}
-        <div className="p-4 flex flex-col justify-between">
+        <div className="bg-white rounded-xl border border-sky-200 shadow-xs p-4 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide">
@@ -291,7 +291,7 @@ export default function DashboardTab({
         </div>
 
         {/* KOLOM 2: BARANG MASUK (TERIMA) HARI INI */}
-        <div className="p-4 flex flex-col justify-between">
+        <div className="bg-white rounded-xl border border-sky-200 shadow-xs p-4 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide">
@@ -337,7 +337,7 @@ export default function DashboardTab({
         </div>
 
         {/* KOLOM 3: PERFORMA DISTRIBUSI HARI INI */}
-        <div className="p-4 flex flex-col justify-between">
+        <div className="bg-white rounded-xl border border-sky-200 shadow-xs p-4 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide">
@@ -375,7 +375,7 @@ export default function DashboardTab({
             </div>
             <div className="flex items-center justify-between">
               <span className="text-[8px] font-extrabold text-slate-500 uppercase leading-tight px-2">
-               Leadtime 1 Hari
+                Leadtime 1 Hari
               </span>
               <span className="font-black text-sky-700">
                 {Number(distHariIni.onTimeResi || 0).toLocaleString('id-ID')} /{' '}
@@ -387,7 +387,7 @@ export default function DashboardTab({
       </div>
 
       {/* 4. PERFORMA LEAD TIME DISTRIBUSI */}
-      <div className="bg-white p-4 flex-1 flex flex-col min-h-0 justify-between gap-3">
+      <div className="bg-sky-100 p-4 flex-1 flex flex-col min-h-0 justify-between gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-extrabold text-sm text-slate-900">
@@ -475,7 +475,7 @@ export default function DashboardTab({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center flex-1 min-h-0">
-          <div className="lg:col-span-5 flex items-center justify-center gap-6 bg-slate-50/80 rounded-xl border border-slate-200/80 p-3 h-full">
+          <div className="lg:col-span-5 flex items-center justify-center gap-6 bg-white rounded-xl border border-sky-200 shadow-xs p-3 h-full">
             <div className="relative w-36 h-36 shrink-0">
               <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90">
                 <circle
@@ -534,7 +534,7 @@ export default function DashboardTab({
             </div>
           </div>
 
-          <div className="lg:col-span-7 overflow-auto border border-slate-200 rounded-xl h-full">
+          <div className="lg:col-span-7 overflow-auto bg-white border border-sky-200 shadow-xs rounded-xl h-full">
             <table className="w-full text-xs border-collapse">
               <thead className="bg-slate-900 text-white text-[11px]">
                 <tr>

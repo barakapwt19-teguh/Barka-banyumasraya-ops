@@ -86,32 +86,38 @@ export default function TagihanTab({
     });
   }, [tagihanData.kirimRows, filterStatusTagihan, searchTagihan]);
 
+  const belumLunasDistCount = tagihanData.distribusiRows.filter((r) => r.status !== 'LUNAS').length;
+  const belumLunasKirimCount = tagihanData.kirimRows.filter((r) => r.status !== 'LUNAS').length;
+
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3 space-y-2.5 flex-1 flex flex-col min-h-0">
-      {/* BARIS 1: JUDUL HALAMAN & KONTROL FILTER */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-100">
+    <div className="bg-sky-100 h-full w-full flex flex-col overflow-hidden">
+      {/* HEADER UTAMA (TERKUNCI DIAM DI ATAS) */}
+      <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <h2 className="font-extrabold text-sm text-slate-800 truncate">
-            🧾 Piutang &amp; Tagihan Customer — {activeCabang}
+          <h2 className="font-extrabold text-sm tracking-tight text-white truncate">
+            🧾 Tagihan Customer —{' '}
+            <span className="text-amber-300">{activeCabang}</span>
           </h2>
-          <span className="hidden xl:inline text-[11px] text-slate-500">
-            - Monitoring pelunasan tagihan distribusi &amp; barang kirim
+          <span className="hidden xl:inline text-[11px] text-sky-200/80">
+            • Monitoring pelunasan tagihan distribusi &amp; barang kirim
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {CabangSelectorCompact}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <div className="bg-white/95 text-slate-900 rounded-lg px-0.5 py-0.5 shadow-xs">
+            {CabangSelectorCompact}
+          </div>
           <input
             type="text"
             value={searchTagihan}
             onChange={(e) => setSearchTagihan(e.target.value)}
             placeholder="Cari resi / nama customer..."
-            className="px-2.5 py-1 border border-slate-300 rounded-lg text-xs w-44 sm:w-52"
+            className="px-2.5 py-1.5 text-[11px] bg-white text-slate-900 placeholder:text-slate-400 border border-white/20 rounded-lg w-44 sm:w-52 focus:outline-none focus:ring-1 focus:ring-amber-300"
           />
           <select
             value={filterStatusTagihan}
             onChange={(e) => setFilterStatusTagihan(e.target.value)}
-            className="px-2.5 py-1 border border-slate-300 rounded-lg font-bold text-xs bg-white"
+            className="px-2.5 py-1.5 bg-white text-slate-900 border border-white/20 rounded-lg font-bold text-[11px] focus:outline-none focus:ring-1 focus:ring-amber-300"
           >
             <option value="ALL">Semua Status</option>
             <option value="BELUM LUNAS">BELUM LUNAS</option>
@@ -120,71 +126,24 @@ export default function TagihanTab({
           <button
             type="button"
             onClick={loadTagihan}
-            className="px-3 py-1 bg-blue-800 hover:bg-blue-900 text-white font-bold rounded-lg text-xs transition cursor-pointer"
+            className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-lg text-[11px] transition cursor-pointer"
           >
             🔄 Refresh
           </button>
         </div>
       </div>
 
-      {/* BARIS 2: 3 KARTU RINGKASAN MENYATU DI DALAM PANEL */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <div className="bg-sky-50/70 px-3 py-2 rounded-lg border border-sky-200/90 flex items-center justify-between">
-          <div>
-            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wide">
-              Tagihan Distribusi (Belum Lunas)
-            </p>
-            <p className="text-lg font-black text-sky-800 leading-tight mt-0.5 tabular-nums">
-              {fmtRp(tagihanData.summary.tagihanDistribusiBelumLunas)}
-            </p>
-            <p className="text-[10px] text-slate-500">
-              {tagihanData.distribusiRows.filter((r) => r.status !== 'LUNAS').length} resi belum lunas
-            </p>
-          </div>
-          <span className="text-xl opacity-80">🚚</span>
-        </div>
-
-        <div className="bg-indigo-50/70 px-3 py-2 rounded-lg border border-indigo-200/90 flex items-center justify-between">
-          <div>
-            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wide">
-              Tagihan Barang Kirim (Belum Lunas)
-            </p>
-            <p className="text-lg font-black text-indigo-800 leading-tight mt-0.5 tabular-nums">
-              {fmtRp(tagihanData.summary.tagihanKirimBelumLunas)}
-            </p>
-            <p className="text-[10px] text-slate-500">
-              {tagihanData.kirimRows.filter((r) => r.status !== 'LUNAS').length} resi belum lunas
-            </p>
-          </div>
-          <span className="text-xl opacity-80">📤</span>
-        </div>
-
-        <div className="bg-amber-50/80 px-3 py-2 rounded-lg border border-amber-300/90 flex items-center justify-between">
-          <div>
-            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wide">
-              Total Piutang Belum Lunas
-            </p>
-            <p className="text-lg font-black text-amber-700 leading-tight mt-0.5 tabular-nums">
-              {fmtRp(tagihanData.summary.totalTagihanBelumLunas)}
-            </p>
-            <p className="text-[10px] font-bold text-emerald-700">
-              Sudah Lunas: {fmtRp(tagihanData.summary.totalSudahLunas)}
-            </p>
-          </div>
-          <span className="text-xl opacity-80">💰</span>
-        </div>
-      </div>
-
-      {/* BARIS 3: SUB-TAB SWITCHER */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* STRIP RINGKASAN & SUB-TAB SWITCHER (BIRU MUDA, TERKUNCI DIAM DI ATAS) */}
+      <div className="bg-sky-100 border-b border-sky-200 px-4 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 shrink-0">
+        {/* Kiri: Sub-Tab Switcher */}
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setTagihanSubTab('DISTRIBUSI')}
-            className={`px-3 py-1.5 rounded-lg font-bold text-xs border transition cursor-pointer ${
+            className={`px-3 py-1 rounded-lg font-bold text-[11px] border transition cursor-pointer ${
               tagihanSubTab === 'DISTRIBUSI'
                 ? 'bg-sky-800 text-white border-sky-800 shadow-2xs'
-                : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                : 'bg-white text-sky-900 border-sky-300 hover:bg-sky-50'
             }`}
           >
             🚚 Tagihan Distribusi ({filteredTagihanDistribusi.length})
@@ -192,30 +151,50 @@ export default function TagihanTab({
           <button
             type="button"
             onClick={() => setTagihanSubTab('KIRIM')}
-            className={`px-3 py-1.5 rounded-lg font-bold text-xs border transition cursor-pointer ${
+            className={`px-3 py-1 rounded-lg font-bold text-[11px] border transition cursor-pointer ${
               tagihanSubTab === 'KIRIM'
                 ? 'bg-sky-800 text-white border-sky-800 shadow-2xs'
-                : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                : 'bg-white text-sky-900 border-sky-300 hover:bg-sky-50'
             }`}
           >
             📤 Tagihan Barang Kirim ({filteredTagihanKirim.length})
           </button>
         </div>
 
-        <span className="text-[11px] text-slate-500">
-          Menampilkan{' '}
-          <strong className="text-slate-800">
-            {tagihanSubTab === 'DISTRIBUSI'
-              ? filteredTagihanDistribusi.length
-              : filteredTagihanKirim.length}
-          </strong>{' '}
-          data tagihan
-        </span>
+        {/* Kanan: Strip Ringkasan Rapat */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+          <div>
+            <span className="text-slate-600 font-semibold">Distribusi:</span>{' '}
+            <strong className="text-sky-900 font-black tabular-nums">
+              {fmtRp(tagihanData.summary.tagihanDistribusiBelumLunas)}
+            </strong>
+            <span className="text-[10px] text-slate-500 ml-1">({belumLunasDistCount} resi)</span>
+          </div>
+          <div>
+            <span className="text-slate-600 font-semibold">Kirim:</span>{' '}
+            <strong className="text-indigo-900 font-black tabular-nums">
+              {fmtRp(tagihanData.summary.tagihanKirimBelumLunas)}
+            </strong>
+            <span className="text-[10px] text-slate-500 ml-1">({belumLunasKirimCount} resi)</span>
+          </div>
+          <div>
+            <span className="text-amber-800 font-semibold">Total Piutang:</span>{' '}
+            <strong className="text-amber-700 font-black tabular-nums">
+              {fmtRp(tagihanData.summary.totalTagihanBelumLunas)}
+            </strong>
+          </div>
+          <div>
+            <span className="text-emerald-800 font-semibold">Sudah Lunas:</span>{' '}
+            <strong className="text-emerald-700 font-black tabular-nums">
+              {fmtRp(tagihanData.summary.totalSudahLunas)}
+            </strong>
+          </div>
+        </div>
       </div>
 
-      {/* BARIS 4: TABEL UTAMA */}
+      {/* TABEL UTAMA (MENYATU PENUH EDGE-TO-EDGE) */}
       {tagihanSubTab === 'DISTRIBUSI' && (
-        <div className="overflow-auto max-h-[calc(100vh-195px)] flex-1 min-h-0 border border-slate-200 rounded-lg">
+        <div className="flex-1 min-h-0 overflow-auto bg-white">
           <table className="w-full text-[11px] leading-tight border-collapse whitespace-nowrap">
             <thead className="bg-sky-800 text-white sticky top-0 z-10">
               <tr>
@@ -244,7 +223,7 @@ export default function TagihanTab({
                 </tr>
               ) : (
                 filteredTagihanDistribusi.map((t) => (
-                  <tr key={`dist-${t.resi}`} className="hover:bg-sky-50/60">
+                  <tr key={`dist-${t.resi}`} className="hover:bg-sky-50/70">
                     <td className="py-1.5 px-2">{t.tanggal}</td>
                     <td className="py-1.5 px-2 font-bold text-blue-900">{t.resi}</td>
                     <td className="py-1.5 px-2 font-semibold">{t.customer}</td>
@@ -288,7 +267,7 @@ export default function TagihanTab({
       )}
 
       {tagihanSubTab === 'KIRIM' && (
-        <div className="overflow-auto max-h-[calc(100vh-195px)] flex-1 min-h-0 border border-slate-200 rounded-lg">
+        <div className="flex-1 min-h-0 overflow-auto bg-white">
           <table className="w-full text-[11px] leading-tight border-collapse whitespace-nowrap">
             <thead className="bg-sky-800 text-white sticky top-0 z-10">
               <tr>
@@ -317,7 +296,7 @@ export default function TagihanTab({
                 </tr>
               ) : (
                 filteredTagihanKirim.map((t) => (
-                  <tr key={`kirim-${t.resi}`} className="hover:bg-sky-50/60">
+                  <tr key={`kirim-${t.resi}`} className="hover:bg-sky-50/70">
                     <td className="py-1.5 px-2">{t.tanggal}</td>
                     <td className="py-1.5 px-2 font-bold text-blue-900">{t.resi}</td>
                     <td className="py-1.5 px-2 font-semibold">{t.customer}</td>

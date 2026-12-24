@@ -603,7 +603,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   };
 
   return (
-    <div className="min-h-screen flex bg-sky-200/80 text-slate-800 text-xs">
+    <div className="h-screen overflow-hidden flex bg-sky-100 text-slate-800 text-xs">
       {/* TOAST NOTIFIKASI */}
       {toast && (
         <div
@@ -627,7 +627,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
       <aside
         onMouseEnter={() => setSidebarHovered(true)}
         onMouseLeave={() => setSidebarHovered(false)}
-        className={`fixed md:sticky top-0 left-0 z-40 h-screen bg-gradient-to-b from-sky-800 via-sky-700 to-blue-800 text-white flex flex-col justify-between transition-all duration-200 ease-out shadow-xl md:rounded-r-2xl shrink-0 ${
+        className={`fixed top-0 left-0 z-40 h-screen bg-gradient-to-b from-sky-800 via-sky-700 to-blue-800 text-white flex flex-col justify-between transition-all duration-200 ease-out shadow-2xl shrink-0 ${
           sidebarOpen ? 'w-60' : 'w-[68px]'
         } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}
       >
@@ -737,9 +737,13 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
       </aside>
 
       {/* ==================== AREA KONTEN KANAN ==================== */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 h-full overflow-hidden transition-all duration-200 ${
+          sidebarPinned ? 'md:pl-60' : 'md:pl-[68px]'
+        }`}
+      >
         {/* TOPBAR MOBILE SAJA (DESKTOP LANGSUNG GUNAKAN HEADER MASING-MASING HALAMAN) */}
-        <div className="md:hidden bg-blue-950 text-white px-3 py-1.5 flex items-center justify-between sticky top-0 z-20">
+        <div className="md:hidden bg-blue-950 text-white px-3 py-1.5 flex items-center justify-between sticky top-0 z-20 shrink-0">
           <button
             onClick={() => setMobileMenuOpen(true)}
             className="px-2 py-1 rounded bg-sky-700 font-bold text-xs"
@@ -750,7 +754,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
         </div>
 
         {/* ISI HALAMAN SESUAI MENU SIDEBAR */}
-        <main className="p-2.5 space-y-2.5 flex-1 flex flex-col min-h-0">
+        <main className="flex-1 flex flex-col min-h-0 overflow-hidden bg-sky-100">
           {/* ==================== 0. DASHBOARD UTAMA ==================== */}
           {activeMenu === 'dashboard' && (
             <DashboardTab

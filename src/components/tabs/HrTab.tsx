@@ -165,60 +165,25 @@ export default function HrTab({
   }
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-clip">
-      {/* STICKY HEADER KARTU TAB */}
-      <div className="sticky top-0 z-20 bg-slate-50/95 backdrop-blur border-b border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => setHrSubTab('gas_recap')}
-            className={`px-3 py-1.5 rounded-lg font-extrabold transition cursor-pointer ${
-              hrSubTab === 'gas_recap'
-                ? 'bg-teal-900 text-white shadow-sm'
-                : 'bg-teal-50 text-teal-950 border border-teal-200 hover:bg-teal-100'
-            }`}
-          >
-            🔗 Performa &amp; Payroll GAS ({(gasHrData.absensiRecap || []).length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setHrSubTab('absensi')}
-            className={`px-3 py-1.5 rounded-lg font-extrabold transition cursor-pointer ${
-              hrSubTab === 'absensi'
-                ? 'bg-blue-950 text-white shadow-sm'
-                : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            🕒 Histori Absensi ({(gasHrData.absensiLog || []).length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setHrSubTab('payroll')}
-            className={`px-3 py-1.5 rounded-lg font-extrabold transition cursor-pointer ${
-              hrSubTab === 'payroll'
-                ? 'bg-blue-950 text-white shadow-sm'
-                : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            💵 Slip Payroll Manual
-          </button>
-          <button
-            type="button"
-            onClick={() => setHrSubTab('karyawan')}
-            className={`px-3 py-1.5 rounded-lg font-extrabold transition cursor-pointer ${
-              hrSubTab === 'karyawan'
-                ? 'bg-blue-950 text-white shadow-sm'
-                : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            👥 Data Karyawan ({(gasHrData.karyawanRecap || []).length || employees.length})
-          </button>
+    <div className="bg-sky-100 h-full w-full flex flex-col overflow-hidden text-xs">
+      {/* 1. HEADER UTAMA (TERKUNCI DIAM DI ATAS) */}
+      <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="font-extrabold text-sm text-white tracking-tight truncate">
+            👥 HR, Absensi &amp; Payroll —{' '}
+            <span className="text-amber-300">
+              {activeCabang === 'ALL' ? 'GABUNGAN 6 CABANG' : activeCabang}
+            </span>{' '}
+            <span className="text-sky-200 font-bold text-xs">({hrPeriode})</span>
+          </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {CabangSelectorCompact}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <div className="bg-white/95 text-slate-900 rounded-lg px-0.5 py-0.5 shadow-xs">
+            {CabangSelectorCompact}
+          </div>
           {hrSubTab === 'absensi' && (
-            <div className="flex items-center gap-1 bg-white px-2 py-1 border border-slate-300 rounded-lg">
+            <div className="flex items-center gap-1 bg-white/95 text-slate-900 px-2 py-1 rounded-lg shadow-xs">
               <span className="text-[10px] font-bold text-slate-500">TGL:</span>
               <input
                 type="date"
@@ -238,30 +203,97 @@ export default function HrTab({
               )}
             </div>
           )}
-          <input
-            type="month"
-            value={hrPeriode}
-            onChange={(e) => {
-              setHrPeriode(e.target.value);
-              setHistoriAbsTanggal('');
-            }}
-            className="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-bold text-slate-800"
-          />
+          <div className="flex items-center gap-1 bg-white/95 text-slate-900 rounded-lg px-2 py-1 shadow-xs">
+            <span className="text-slate-500 font-semibold">Periode:</span>
+            <input
+              type="month"
+              value={hrPeriode}
+              onChange={(e) => {
+                setHrPeriode(e.target.value);
+                setHistoriAbsTanggal('');
+              }}
+              className="bg-transparent font-extrabold text-slate-800 focus:outline-none"
+            />
+          </div>
           <button
             type="button"
             onClick={() => {
               loadHr();
               loadGasHr();
             }}
-            className="px-3 py-1 bg-blue-800 hover:bg-blue-900 text-white font-bold rounded-lg shadow-sm cursor-pointer"
+            className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-lg text-[11px] shadow-xs cursor-pointer transition"
           >
             🔄 Refresh
           </button>
         </div>
       </div>
 
-      {/* KONTEN DINAMIS DI DALAM 1 KARTU */}
-      <div className="p-3.5 space-y-4">
+      {/* 2. STRIP SUB-TAB (BIRU MUDA, TERKUNCI DIAM) */}
+      <div className="bg-sky-100 border-b border-sky-200 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap gap-1.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => setHrSubTab('gas_recap')}
+            className={`px-3 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
+              hrSubTab === 'gas_recap'
+                ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
+                : 'bg-white border-sky-300 text-teal-950 hover:bg-sky-50'
+            }`}
+          >
+            🔗 Performa &amp; Payroll GAS ({(gasHrData.absensiRecap || []).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setHrSubTab('absensi')}
+            className={`px-3 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
+              hrSubTab === 'absensi'
+                ? 'bg-sky-800 text-white border-sky-800 shadow-2xs'
+                : 'bg-white border-sky-300 text-sky-900 hover:bg-sky-50'
+            }`}
+          >
+            🕒 Histori Absensi ({(gasHrData.absensiLog || []).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setHrSubTab('payroll')}
+            className={`px-3 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
+              hrSubTab === 'payroll'
+                ? 'bg-sky-800 text-white border-sky-800 shadow-2xs'
+                : 'bg-white border-sky-300 text-sky-900 hover:bg-sky-50'
+            }`}
+          >
+            💵 Slip Payroll Manual
+          </button>
+          <button
+            type="button"
+            onClick={() => setHrSubTab('karyawan')}
+            className={`px-3 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
+              hrSubTab === 'karyawan'
+                ? 'bg-sky-800 text-white border-sky-800 shadow-2xs'
+                : 'bg-white border-sky-300 text-sky-900 hover:bg-sky-50'
+            }`}
+          >
+            👥 Data Karyawan ({(gasHrData.karyawanRecap || []).length || employees.length})
+          </button>
+        </div>
+
+        <div className="text-[11px] font-bold text-slate-600">
+          {hrSubTab === 'absensi' && (
+            <span>
+              Total Log: <strong className="text-blue-950">{(gasHrData.absensiLog || []).length}</strong> Catatan
+            </span>
+          )}
+          {hrSubTab === 'karyawan' && (
+            <span>
+              GAS: <strong className="text-teal-900">{(gasHrData.karyawanRecap || []).length}</strong> • Manual:{' '}
+              <strong className="text-blue-950">{employees.length}</strong>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* 3. KONTEN DINAMIS (EDGE-TO-EDGE, SCROLL DI DALAM) */}
+      <div className="flex-1 min-h-0 overflow-auto bg-white">
         {/* SUB-TAB GAS: REKAP PERFORMA ABSENSI, KASBON, CICILAN & PAYROLL MINGGUAN DARI GAS */}
         {hrSubTab === 'gas_recap' && (() => {
           const absList = gasHrData.absensiRecap || [];
@@ -321,54 +353,42 @@ export default function HrTab({
           const cabangSummary = Object.values(cabangMap);
 
           return (
-            <div className="space-y-4">
-              {/* 4 Kartu KPI Sinkronisasi GAS */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-[11px]">
-                <div className="bg-slate-50/70 p-3 rounded-lg border border-slate-200">
-                  <div className="text-slate-500 font-semibold">Karyawan &amp; Skor Disiplin</div>
-                  <div className="text-base font-black text-slate-900 mt-0.5">
+            <div className="divide-y divide-sky-200">
+              {/* Strip Ringkasan GAS 1 Baris */}
+              <div className="bg-sky-50/70 px-4 py-2 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-[11px] tabular-nums">
+                <div>
+                  <span className="text-slate-600 font-semibold">Disiplin:</span>{' '}
+                  <strong className="text-slate-900 font-black">
                     {totalKaryawanGas} Org • {avgDisiplin}%
-                  </div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">
-                    Telat: {totalTerlambat}x • Alpha: {totalAlpha} hr
-                  </div>
+                  </strong>
+                  <span className="text-[10px] text-slate-500 ml-1">
+                    (Telat {totalTerlambat}x, Alpha {totalAlpha} hr)
+                  </span>
                 </div>
-                <div className="bg-rose-50/40 p-3 rounded-lg border border-rose-200">
-                  <div className="text-rose-700 font-semibold">Kasbon &amp; Cicilan ({hrPeriode})</div>
-                  <div className="text-base font-black text-rose-900 mt-0.5">
-                    {fmtRp(totalKasbonBulanIni)}
-                  </div>
-                  <div className="text-[10px] text-emerald-700 font-bold mt-0.5">
-                    Cicilan Terbayar: {fmtRp(totalCicilanBulanIni)}
-                  </div>
+                <div>
+                  <span className="text-rose-700 font-semibold">Kasbon:</span>{' '}
+                  <strong className="text-rose-900 font-black">{fmtRp(totalKasbonBulanIni)}</strong>
+                  <span className="text-[10px] text-emerald-700 font-bold ml-1.5">
+                    Cicilan: {fmtRp(totalCicilanBulanIni)}
+                  </span>
                 </div>
-                <div className="bg-blue-50/40 p-3 rounded-lg border border-blue-200">
-                  <div className="text-blue-700 font-semibold">Total Payroll Masuk Kas</div>
-                  <div className="text-base font-black text-blue-950 mt-0.5">
-                    {fmtRp(totalGajiTersinkron)}
-                  </div>
-                  <div className="text-[10px] text-blue-700 mt-0.5">
-                    {payList.length} Periode Mingguan
-                  </div>
+                <div>
+                  <span className="text-blue-800 font-semibold">Payroll Masuk Kas:</span>{' '}
+                  <strong className="text-blue-950 font-black">{fmtRp(totalGajiTersinkron)}</strong>
+                  <span className="text-[10px] text-slate-500 ml-1">({payList.length} minggu)</span>
                 </div>
-                <div className="bg-teal-50/70 p-3 rounded-lg border border-teal-200">
-                  <div className="text-teal-900 font-bold">Status Koneksi GAS</div>
-                  <div className="text-xs font-extrabold text-emerald-700 mt-1">
-                    ● Endpoint Webhook Aktif
-                  </div>
-                  <div className="text-[10px] text-slate-600 mt-0.5">
-                    Kasbon &amp; Gaji otomatis masuk Kas Gudang
-                  </div>
+                <div className="text-[10px] font-extrabold text-emerald-700">
+                  ● Webhook GAS Aktif
                 </div>
               </div>
 
               {/* Ringkasan Performa Per Cabang */}
               {cabangSummary.length > 0 && (
-                <div className="rounded-lg border border-slate-200 p-3">
-                  <h3 className="font-bold text-xs text-slate-800 mb-2">
+                <div>
+                  <div className="px-4 py-1.5 bg-slate-100 border-b border-slate-200 font-bold text-[11px] text-slate-800">
                     🏢 Rekapitulasi Performa Kehadiran Tiap Cabang — {hrPeriode}
-                  </h3>
-                  <div className="overflow-auto border border-slate-200 rounded">
+                  </div>
+                  <div className="overflow-auto">
                     <table className="w-full text-[11px] border-collapse whitespace-nowrap">
                       <thead className="bg-slate-800 text-white">
                         <tr>
@@ -387,7 +407,7 @@ export default function HrTab({
                         {cabangSummary.map((c: any) => {
                           const avg = c.karyawan > 0 ? Math.round(c.skorSum / c.karyawan) : 0;
                           return (
-                            <tr key={c.cabang} className="hover:bg-slate-50">
+                            <tr key={c.cabang} className="hover:bg-sky-50/60">
                               <td className="p-1.5 font-bold text-blue-950">{c.cabang}</td>
                               <td className="p-1.5 text-center">{c.karyawan}</td>
                               <td className="p-1.5 text-center font-bold text-emerald-700">
@@ -425,13 +445,13 @@ export default function HrTab({
               )}
 
               {/* Tabel Performa Absensi Tiap Karyawan */}
-              <div className="rounded-lg border border-slate-200 p-3">
-                <h3 className="font-bold text-xs text-slate-800 mb-2">
+              <div>
+                <div className="px-4 py-1.5 bg-slate-100 border-b border-slate-200 font-bold text-[11px] text-slate-800">
                   👤 Rincian Performa Absensi Tiap Karyawan (Sync GAS) — {hrPeriode}
-                </h3>
-                <div className="overflow-auto max-h-80 border border-slate-200 rounded">
+                </div>
+                <div className="overflow-auto max-h-80">
                   <table className="w-full text-[11px] border-collapse whitespace-nowrap">
-                    <thead className="bg-blue-950 text-white sticky top-0 z-10">
+                    <thead className="bg-sky-800 text-white sticky top-0 z-10">
                       <tr>
                         <th className="p-2 text-left">Cabang</th>
                         <th className="p-2 text-left">ID / NIK</th>
@@ -459,7 +479,7 @@ export default function HrTab({
                         absList.map((a) => {
                           const skor = Number(a.skor_disiplin || 0);
                           return (
-                            <tr key={a.id} className="hover:bg-slate-50">
+                            <tr key={a.id} className="hover:bg-sky-50/60">
                               <td className="p-1.5 font-semibold">{a.cabang}</td>
                               <td className="p-1.5 text-slate-500">{a.nik || '-'}</td>
                               <td className="p-1.5 font-bold text-slate-900">{a.nama}</td>
@@ -497,11 +517,11 @@ export default function HrTab({
               </div>
 
               {/* Riwayat Sinkronisasi Payroll Mingguan GAS -> Kas Gudang */}
-              <div className="rounded-lg border border-slate-200 p-3">
-                <h3 className="font-bold text-xs text-slate-800 mb-2">
+              <div>
+                <div className="px-4 py-1.5 bg-slate-100 border-b border-slate-200 font-bold text-[11px] text-slate-800">
                   💵 Riwayat Payroll Mingguan GAS (Otomatis Tercatat ke Kas Gudang) — {hrPeriode}
-                </h3>
-                <div className="overflow-auto border border-slate-200 rounded">
+                </div>
+                <div className="overflow-auto">
                   <table className="w-full text-[11px] border-collapse whitespace-nowrap">
                     <thead className="bg-teal-900 text-white">
                       <tr>
@@ -561,7 +581,7 @@ export default function HrTab({
                             </tr>
                             {expandedPayrollId === p.id && Array.isArray(p.details) && (
                               <tr>
-                                <td colSpan={8} className="bg-slate-50 p-2.5">
+                                <td colSpan={8} className="bg-slate-50 p-2">
                                   <div className="border border-slate-200 rounded bg-white overflow-auto">
                                     <table className="w-full text-[10px] border-collapse">
                                       <thead className="bg-slate-200 text-slate-800">
@@ -608,17 +628,17 @@ export default function HrTab({
               </div>
 
               {/* Rekap Kasbon & Rekap Cicilan dari GAS */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="rounded-lg border border-slate-200 p-3">
-                  <div className="flex items-center justify-between mb-2">
-                    <h3 className="font-bold text-xs text-slate-800">
-                      💸 Rekap Kasbon Karyawan (Otomatis Masuk Kas) — {hrPeriode}
-                    </h3>
+              <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-sky-200">
+                <div>
+                  <div className="px-4 py-1.5 bg-rose-50/70 border-b border-rose-200 flex items-center justify-between">
+                    <span className="font-bold text-[11px] text-rose-950">
+                      💸 Rekap Kasbon Karyawan — {hrPeriode}
+                    </span>
                     <span className="text-[11px] font-black text-rose-700">
                       Total: {fmtRp(totalKasbonBulanIni)}
                     </span>
                   </div>
-                  <div className="overflow-auto max-h-72 border border-slate-200 rounded">
+                  <div className="overflow-auto max-h-72">
                     <table className="w-full text-[11px] border-collapse whitespace-nowrap">
                       <thead className="bg-rose-900 text-white sticky top-0 z-10">
                         <tr>
@@ -656,16 +676,16 @@ export default function HrTab({
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-slate-200 p-3">
-                  <div className="flex items-center justify-between mb-2">
-                    <h3 className="font-bold text-xs text-slate-800">
+                <div>
+                  <div className="px-4 py-1.5 bg-emerald-50/70 border-b border-emerald-200 flex items-center justify-between">
+                    <span className="font-bold text-[11px] text-emerald-950">
                       🧾 Rekap Cicilan Potong Kasbon — {hrPeriode}
-                    </h3>
+                    </span>
                     <span className="text-[11px] font-black text-emerald-700">
                       Terbayar: {fmtRp(totalCicilanBulanIni)}
                     </span>
                   </div>
-                  <div className="overflow-auto max-h-72 border border-slate-200 rounded">
+                  <div className="overflow-auto max-h-72">
                     <table className="w-full text-[11px] border-collapse whitespace-nowrap">
                       <thead className="bg-emerald-900 text-white sticky top-0 z-10">
                         <tr>
@@ -711,25 +731,20 @@ export default function HrTab({
 
         {/* SUB-TAB 1: HISTORI ABSENSI (DARI tb_absensi GAS) */}
         {hrSubTab === 'absensi' && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-bold text-sm text-slate-800">
-                  🕒 Histori Kehadiran Karyawan (`tb_absensi`) —{' '}
-                  {historiAbsTanggal ? `Tanggal ${historiAbsTanggal}` : `Periode ${hrPeriode}`} ({activeCabang})
-                </h2>
-                <p className="text-[10px] text-slate-500">
-                  Log presensi harian langsung dari Google Apps Script (cabang dummy 007AAA otomatis diabaikan).
-                </p>
-              </div>
-              <span className="px-2.5 py-1 rounded bg-blue-50 border border-blue-200 text-[11px] font-extrabold text-blue-950">
-                Total Log: {(gasHrData.absensiLog || []).length} Catatan
+          <div className="h-full flex flex-col">
+            <div className="px-4 py-1.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <span className="font-bold text-[11px] text-slate-800">
+                🕒 Histori Kehadiran Karyawan (`tb_absensi`) —{' '}
+                {historiAbsTanggal ? `Tanggal ${historiAbsTanggal}` : `Periode ${hrPeriode}`} ({activeCabang})
+              </span>
+              <span className="text-[10px] text-slate-500">
+                Log presensi harian langsung dari Google Apps Script
               </span>
             </div>
 
-            <div className="overflow-auto max-h-[68vh] border border-slate-200 rounded-lg">
+            <div className="flex-1 min-h-0 overflow-auto">
               <table className="w-full text-[11px] border-collapse whitespace-nowrap">
-                <thead className="bg-blue-950 text-white sticky top-0 z-10">
+                <thead className="bg-sky-800 text-white sticky top-0 z-10">
                   <tr>
                     <th className="p-2 text-left">Tanggal</th>
                     <th className="p-2 text-left">Cabang</th>
@@ -754,7 +769,7 @@ export default function HrTab({
                     </tr>
                   ) : (
                     (gasHrData.absensiLog || []).map((row: any) => (
-                      <tr key={row.id} className="hover:bg-slate-50">
+                      <tr key={row.id} className="hover:bg-sky-50/60">
                         <td className="p-1.5 font-semibold text-slate-800">{row.tanggal}</td>
                         <td className="p-1.5 font-bold text-blue-950">{row.cabang}</td>
                         <td className="p-1.5 font-mono text-slate-500">{row.id_karyawan || '-'}</td>
@@ -832,13 +847,13 @@ export default function HrTab({
 
         {/* SUB-TAB 2: PAYROLL MANUAL */}
         {hrSubTab === 'payroll' && (
-          <div className="space-y-3">
-            <h2 className="font-bold text-sm">
+          <div className="h-full flex flex-col">
+            <div className="px-4 py-1.5 bg-slate-50 border-b border-slate-200 font-bold text-[11px] text-slate-800 shrink-0">
               💵 Kalkulasi Payroll &amp; Penggajian — Periode {hrPeriode} ({activeCabang})
-            </h2>
-            <div className="overflow-auto border border-slate-200 rounded">
-              <table className="w-full border-collapse whitespace-nowrap">
-                <thead className="bg-blue-950 text-white">
+            </div>
+            <div className="flex-1 min-h-0 overflow-auto">
+              <table className="w-full text-[11px] border-collapse whitespace-nowrap">
+                <thead className="bg-sky-800 text-white sticky top-0 z-10">
                   <tr>
                     <th className="p-2 text-left">Nama</th>
                     <th className="p-2 text-left">Jabatan</th>
@@ -860,7 +875,7 @@ export default function HrTab({
                       (Number(d.bonus) || 0) -
                       (Number(d.kasbon) || 0);
                     return (
-                      <tr key={e.id} className="hover:bg-slate-50">
+                      <tr key={e.id} className="hover:bg-sky-50/60">
                         <td className="p-1.5 font-bold">{e.nama}</td>
                         <td className="p-1.5">{e.jabatan}</td>
                         <td className="p-1.5 text-center font-bold">{e.jmlHadir} Hr</td>
@@ -914,143 +929,139 @@ export default function HrTab({
 
         {/* SUB-TAB 3: MASTER KARYAWAN */}
         {hrSubTab === 'karyawan' && (
-          <div className="space-y-4">
-            <div className="rounded-lg border border-teal-200 p-3 overflow-auto">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                <div>
-                  <h3 className="font-bold text-xs text-teal-950">
-                    🔗 Master Karyawan Tersinkron dari GAS (`tb_karyawan`) — {activeCabang}
-                  </h3>
-                  <p className="text-[10px] text-slate-500">
-                    Data otomatis diambil dari sheet `tb_karyawan` (cabang dummy 007AAA otomatis diabaikan).
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 rounded bg-teal-50 border border-teal-200 text-[11px] font-extrabold text-teal-900">
+          <div className="divide-y divide-sky-200">
+            <div>
+              <div className="px-4 py-1.5 bg-teal-50/70 border-b border-teal-200 flex items-center justify-between">
+                <span className="font-bold text-[11px] text-teal-950">
+                  🔗 Master Karyawan Tersinkron dari GAS (`tb_karyawan`) — {activeCabang}
+                </span>
+                <span className="text-[11px] font-extrabold text-teal-900">
                   Total: {(gasHrData.karyawanRecap || []).length} Karyawan
                 </span>
               </div>
-
-              <table className="w-full text-[11px] border-collapse whitespace-nowrap">
-                <thead className="bg-teal-900 text-white">
-                  <tr>
-                    <th className="p-2 text-left">Cabang</th>
-                    <th className="p-2 text-left">ID Karyawan</th>
-                    <th className="p-2 text-left">Nama Lengkap</th>
-                    <th className="p-2 text-left">Jabatan</th>
-                    <th className="p-2 text-right">Gaji Harian</th>
-                    <th className="p-2 text-right">Insentif Khusus</th>
-                    <th className="p-2 text-center">Libur Rutin</th>
-                    <th className="p-2 text-center">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {(gasHrData.karyawanRecap || []).length === 0 ? (
+              <div className="overflow-auto">
+                <table className="w-full text-[11px] border-collapse whitespace-nowrap">
+                  <thead className="bg-teal-900 text-white">
                     <tr>
-                      <td colSpan={8} className="p-4 text-center text-slate-500">
-                        Belum ada data master karyawan tersinkron dari GAS. Jalankan `syncSemuaDataKeNextJs()` di GAS.
-                      </td>
+                      <th className="p-2 text-left">Cabang</th>
+                      <th className="p-2 text-left">ID Karyawan</th>
+                      <th className="p-2 text-left">Nama Lengkap</th>
+                      <th className="p-2 text-left">Jabatan</th>
+                      <th className="p-2 text-right">Gaji Harian</th>
+                      <th className="p-2 text-right">Insentif Khusus</th>
+                      <th className="p-2 text-center">Libur Rutin</th>
+                      <th className="p-2 text-center">Status</th>
                     </tr>
-                  ) : (
-                    (gasHrData.karyawanRecap || []).map((k: any) => (
-                      <tr key={k.id} className="hover:bg-teal-50/40">
-                        <td className="p-1.5 font-semibold">{k.cabang}</td>
-                        <td className="p-1.5 font-mono text-slate-600">{k.id_karyawan}</td>
-                        <td className="p-1.5 font-bold text-slate-900">{k.nama_lengkap}</td>
-                        <td className="p-1.5">{k.jabatan || '-'}</td>
-                        <td className="p-1.5 text-right font-semibold">{fmtRp(k.gaji_harian)}</td>
-                        <td className="p-1.5 text-right">{fmtRp(k.insentif_khusus)}</td>
-                        <td className="p-1.5 text-center">{k.hari_libur_rutin || '-'}</td>
-                        <td className="p-1.5 text-center">
-                          <span
-                            className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                              k.status === 'AKTIF'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-slate-200 text-slate-700'
-                            }`}
-                          >
-                            {k.status}
-                          </span>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {(gasHrData.karyawanRecap || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="p-4 text-center text-slate-500">
+                          Belum ada data master karyawan tersinkron dari GAS. Jalankan `syncSemuaDataKeNextJs()` di GAS.
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      (gasHrData.karyawanRecap || []).map((k: any) => (
+                        <tr key={k.id} className="hover:bg-teal-50/40">
+                          <td className="p-1.5 font-semibold">{k.cabang}</td>
+                          <td className="p-1.5 font-mono text-slate-600">{k.id_karyawan}</td>
+                          <td className="p-1.5 font-bold text-slate-900">{k.nama_lengkap}</td>
+                          <td className="p-1.5">{k.jabatan || '-'}</td>
+                          <td className="p-1.5 text-right font-semibold">{fmtRp(k.gaji_harian)}</td>
+                          <td className="p-1.5 text-right">{fmtRp(k.insentif_khusus)}</td>
+                          <td className="p-1.5 text-center">{k.hari_libur_rutin || '-'}</td>
+                          <td className="p-1.5 text-center">
+                            <span
+                              className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                                k.status === 'AKTIF'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {k.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
-            <div className="space-y-3">
-              <form
-                onSubmit={tambahKaryawan}
-                className="bg-slate-50/60 rounded-lg border border-slate-200 p-3 grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end"
-              >
-                <div>
-                  <label className="block font-bold mb-1">NIK / Kode</label>
-                  <input
-                    type="text"
-                    value={karyNik}
-                    onChange={(e) => setKaryNik(e.target.value)}
-                    placeholder="EMP-01"
-                    className="w-full px-2 py-1.5 border bg-white rounded uppercase"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Nama Lengkap *</label>
-                  <input
-                    type="text"
-                    value={karyNama}
-                    onChange={(e) => setKaryNama(e.target.value)}
-                    placeholder="Nama Karyawan"
-                    className="w-full px-2 py-1.5 border bg-white rounded uppercase"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Jabatan</label>
-                  <select
-                    value={karyJabatan}
-                    onChange={(e) => setKaryJabatan(e.target.value)}
-                    className="w-full px-2 py-1.5 border bg-white rounded"
-                  >
-                    <option value="SOPIR">SOPIR</option>
-                    <option value="KENEK">KENEK</option>
-                    <option value="ADMIN">ADMIN CABANG</option>
-                    <option value="GUDANG">CHECKER / GUDANG</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Gaji Pokok / Bln</label>
-                  <input
-                    type="number"
-                    value={karyGapok}
-                    onChange={(e) => setKaryGapok(e.target.value)}
-                    placeholder="2000000"
-                    className="w-full px-2 py-1.5 border bg-white rounded"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Uang Makan / Hari</label>
-                  <input
-                    type="number"
-                    value={karyTunj}
-                    onChange={(e) => setKaryTunj(e.target.value)}
-                    placeholder="25000"
-                    className="w-full px-2 py-1.5 border bg-white rounded"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded cursor-pointer"
+            <form
+              onSubmit={tambahKaryawan}
+              className="bg-slate-50 px-4 py-2.5 grid grid-cols-2 md:grid-cols-6 gap-2 items-end text-[11px]"
+            >
+              <div>
+                <label className="block font-bold mb-0.5">NIK / Kode</label>
+                <input
+                  type="text"
+                  value={karyNik}
+                  onChange={(e) => setKaryNik(e.target.value)}
+                  placeholder="EMP-01"
+                  className="w-full px-2 py-1 border bg-white rounded uppercase"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-0.5">Nama Lengkap *</label>
+                <input
+                  type="text"
+                  value={karyNama}
+                  onChange={(e) => setKaryNama(e.target.value)}
+                  placeholder="Nama Karyawan"
+                  className="w-full px-2 py-1 border bg-white rounded uppercase"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-0.5">Jabatan</label>
+                <select
+                  value={karyJabatan}
+                  onChange={(e) => setKaryJabatan(e.target.value)}
+                  className="w-full px-2 py-1 border bg-white rounded"
                 >
-                  ➕ Tambah Karyawan
-                </button>
-              </form>
+                  <option value="SOPIR">SOPIR</option>
+                  <option value="KENEK">KENEK</option>
+                  <option value="ADMIN">ADMIN CABANG</option>
+                  <option value="GUDANG">CHECKER / GUDANG</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold mb-0.5">Gaji Pokok / Bln</label>
+                <input
+                  type="number"
+                  value={karyGapok}
+                  onChange={(e) => setKaryGapok(e.target.value)}
+                  placeholder="2000000"
+                  className="w-full px-2 py-1 border bg-white rounded"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-0.5">Uang Makan / Hari</label>
+                <input
+                  type="number"
+                  value={karyTunj}
+                  onChange={(e) => setKaryTunj(e.target.value)}
+                  placeholder="25000"
+                  className="w-full px-2 py-1 border bg-white rounded"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded cursor-pointer"
+              >
+                ➕ Tambah Karyawan
+              </button>
+            </form>
 
-              <div className="rounded-lg border border-slate-200 p-3 overflow-auto">
-                <h3 className="font-bold text-xs text-slate-700 mb-2">
-                  📋 Daftar Karyawan Manual / Lokal Web ({employees.length})
-                </h3>
-                <table className="w-full border-collapse whitespace-nowrap">
-                  <thead className="bg-blue-950 text-white">
+            <div>
+              <div className="px-4 py-1.5 bg-slate-100 border-b border-slate-200 font-bold text-[11px] text-slate-700">
+                📋 Daftar Karyawan Manual / Lokal Web ({employees.length})
+              </div>
+              <div className="overflow-auto">
+                <table className="w-full text-[11px] border-collapse whitespace-nowrap">
+                  <thead className="bg-sky-800 text-white">
                     <tr>
                       <th className="p-2 text-left">Cabang</th>
                       <th className="p-2 text-left">NIK</th>
@@ -1069,7 +1080,7 @@ export default function HrTab({
                       </tr>
                     ) : (
                       employees.map((e) => (
-                        <tr key={e.id}>
+                        <tr key={e.id} className="hover:bg-sky-50/60">
                           <td className="p-1.5 font-semibold">{e.cabang}</td>
                           <td className="p-1.5">{e.nik || '-'}</td>
                           <td className="p-1.5 font-bold">{e.nama}</td>

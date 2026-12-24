@@ -331,11 +331,69 @@ export default function DistribusiTab({
   const { summary: dSum, pagination: dPag } = distMeta;
   const showTableRows = dPag.hasActiveFilter;
 
+  const totalOmsetDist =
+    dSum.totalOmset ||
+    Number(dSum.totalTunai || 0) +
+      Number(dSum.tujuanLunas || 0) +
+      Number(dSum.tujuanTagihan || 0) +
+      Number(dSum.tujuanTransfer || 0) +
+      Number(dSum.totalVa || 0);
+
   return (
-    <div className="h-[calc(100vh-1.25rem)] overflow-hidden flex flex-col space-y-2.5">
+    <div className="bg-sky-100 h-full w-full flex flex-col overflow-hidden">
+      {/* HEADER SUB-MENU DISTRIBUSI (TERKUNCI DIAM DI ATAS) */}
+      <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setDistSubTab('setoran')}
+            className={`px-3 py-1.5 rounded-lg font-bold text-[11px] transition cursor-pointer ${
+              distSubTab === 'setoran'
+                ? 'bg-sky-500 text-white shadow-xs'
+                : 'bg-white/10 text-sky-100 hover:bg-white/20'
+            }`}
+          >
+            💵 Rekap Setoran &amp; Surat Jalan ({filteredSuratList.length})
+          </button>
+          <button
+            onClick={() => setDistSubTab('realisasi')}
+            className={`px-3 py-1.5 rounded-lg font-bold text-[11px] transition cursor-pointer ${
+              distSubTab === 'realisasi'
+                ? 'bg-sky-500 text-white shadow-xs'
+                : 'bg-white/10 text-sky-100 hover:bg-white/20'
+            }`}
+          >
+            ✅ Data Barang Terdistribusi ({dSum.totalResi} Resi)
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="bg-white/95 text-slate-900 rounded-lg px-0.5 py-0.5 shadow-xs">
+            {CabangSelectorCompact}
+          </div>
+          <button
+            onClick={() => setOpenPasteDist((v) => !v)}
+            className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer transition"
+          >
+            {openPasteDist ? '✕ Tutup Form Paste' : '🚚 + Input / Paste Distribusi'}
+          </button>
+          <button
+            onClick={() => setOpenModalAg(true)}
+            className="bg-rose-600 hover:bg-rose-500 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer transition"
+          >
+            🏢 + Ambil Gudang (AG)
+          </button>
+          <button
+            onClick={loadDistribusi}
+            className="bg-sky-600 hover:bg-sky-500 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer transition"
+          >
+            🔄 Muat Ulang
+          </button>
+        </div>
+      </div>
+
       {/* FORM SMART PASTE SURAT JALAN DISTRIBUSI */}
       {openPasteDist && (
-        <div className="bg-white rounded-xl border border-sky-200 shadow-sm p-3 space-y-2.5">
+        <div className="bg-white border-b border-sky-200 p-3 space-y-2.5 shrink-0 max-h-[55vh] overflow-y-auto">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-xs text-sky-950">
               🚚 Input / Paste Surat Jalan Distribusi — {activeCabang}
@@ -547,58 +605,11 @@ export default function DistribusiTab({
         </div>
       )}
 
-      {/* HEADER SUB-MENU DISTRIBUSI */}
-      <div className="bg-white rounded-xl border border-sky-200 shadow-sm p-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setDistSubTab('setoran')}
-            className={`px-3 py-1.5 rounded-lg font-bold text-[11px] transition cursor-pointer ${
-              distSubTab === 'setoran'
-                ? 'bg-sky-800 text-white shadow-xs'
-                : 'bg-sky-50 text-sky-900 hover:bg-sky-100'
-            }`}
-          >
-            💵 Rekap Setoran &amp; Surat Jalan ({filteredSuratList.length})
-          </button>
-          <button
-            onClick={() => setDistSubTab('realisasi')}
-            className={`px-3 py-1.5 rounded-lg font-bold text-[11px] transition cursor-pointer ${
-              distSubTab === 'realisasi'
-                ? 'bg-sky-800 text-white shadow-xs'
-                : 'bg-sky-50 text-sky-900 hover:bg-sky-100'
-            }`}
-          >
-            ✅ Data Barang Terdistribusi ({dSum.totalResi} Resi)
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {CabangSelectorCompact}
-          <button
-            onClick={() => setOpenPasteDist((v) => !v)}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer"
-          >
-            {openPasteDist ? '✕ Tutup Form Paste' : '🚚 + Input / Paste Distribusi'}
-          </button>
-          <button
-            onClick={() => setOpenModalAg(true)}
-            className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer"
-          >
-            🏢 + Ambil Gudang (AG)
-          </button>
-          <button
-            onClick={loadDistribusi}
-            className="bg-sky-700 hover:bg-sky-800 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer"
-          >
-            🔄 Muat Ulang
-          </button>
-        </div>
-      </div>
-
       {/* SUB-MENU 1: REKAP SETORAN & SURAT JALAN */}
       {distSubTab === 'setoran' && (
-        <div className="bg-white rounded-xl border border-sky-200 shadow-sm p-2.5 space-y-3 flex-1 overflow-auto">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-white">
+          {/* Strip Filter Biru Muda */}
+          <div className="px-4 py-1.5 bg-sky-100 border-b border-sky-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <h2 className="font-extrabold text-xs text-sky-950">
               💵 Rekap Setoran Harian (Per Tanggal &amp; Sopir / AG) — {activeCabang}
             </h2>
@@ -606,7 +617,7 @@ export default function DistribusiTab({
               <select
                 value={filterTglSetoran}
                 onChange={(e) => setFilterTglSetoran(e.target.value)}
-                className="px-2 py-1 border border-slate-300 rounded-lg font-semibold text-[11px]"
+                className="px-2 py-1 border border-sky-300 bg-white rounded-lg font-semibold text-[11px]"
               >
                 <option value="ALL">Semua Tanggal</option>
                 {uniqueTglSetoran.map((t) => (
@@ -618,7 +629,7 @@ export default function DistribusiTab({
               <select
                 value={filterSopirSetoran}
                 onChange={(e) => setFilterSopirSetoran(e.target.value)}
-                className="px-2 py-1 border border-slate-300 rounded-lg font-semibold text-[11px]"
+                className="px-2 py-1 border border-sky-300 bg-white rounded-lg font-semibold text-[11px]"
               >
                 <option value="ALL">Semua Sopir &amp; AG</option>
                 {uniqueSopirSetoran.map((s) => (
@@ -630,9 +641,9 @@ export default function DistribusiTab({
             </div>
           </div>
 
-          <div className="overflow-auto max-h-52 border border-slate-200 rounded-lg">
+          <div className="flex-1 overflow-auto min-h-0">
             <table className="w-full border-collapse whitespace-nowrap text-[11px]">
-              <thead className="bg-sky-800 text-white sticky top-0">
+              <thead className="bg-sky-800 text-white sticky top-0 z-10">
                 <tr>
                   <th className="py-1.5 px-2 text-left">Tanggal</th>
                   <th className="py-1.5 px-2 text-left">Sopir / AG</th>
@@ -685,235 +696,225 @@ export default function DistribusiTab({
                 )}
               </tbody>
             </table>
-          </div>
 
-          <div>
-            <p className="font-bold text-slate-700 mb-1.5 text-[11px]">
+            <div className="px-4 py-1.5 bg-sky-100 border-y border-sky-200 font-bold text-sky-950 text-[11px]">
               📄 Rincian Per Surat Distribusi (Klik &quot;Lihat Resi&quot; untuk koreksi/edit resi di dalam surat jalan):
-            </p>
-            <div className="overflow-auto max-h-[calc(100vh-310px)] border border-slate-200 rounded-lg">
-              <table className="w-full border-collapse whitespace-nowrap text-[11px]">
-                <thead className="bg-sky-800 text-white sticky top-0">
+            </div>
+
+            <table className="w-full border-collapse whitespace-nowrap text-[11px]">
+              <thead className="bg-sky-800 text-white sticky top-0 z-10">
+                <tr>
+                  <th className="py-1.5 px-2 text-left">No. Surat</th>
+                  <th className="py-1.5 px-2 text-left">Tanggal</th>
+                  <th className="py-1.5 px-2 text-left">Sopir / AG</th>
+                  <th className="py-1.5 px-2 text-center">Jml Resi</th>
+                  <th className="py-1.5 px-2 text-right">Bruto Tujuan</th>
+                  <th className="py-1.5 px-2 text-right">(-) Tagihan</th>
+                  <th className="py-1.5 px-2 text-right">(-) Transfer</th>
+                  <th className="py-1.5 px-2 text-right">(-) BBM</th>
+                  <th className="py-1.5 px-2 text-right">(+) LB</th>
+                  <th className="py-1.5 px-2 text-right">(+/-) Lain2</th>
+                  <th className="py-1.5 px-2 text-right">Total Setoran Masuk</th>
+                  <th className="py-1.5 px-2 text-center">Rincian</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filteredSuratList.length === 0 ? (
                   <tr>
-                    <th className="py-1.5 px-2 text-left">No. Surat</th>
-                    <th className="py-1.5 px-2 text-left">Tanggal</th>
-                    <th className="py-1.5 px-2 text-left">Sopir / AG</th>
-                    <th className="py-1.5 px-2 text-center">Jml Resi</th>
-                    <th className="py-1.5 px-2 text-right">Bruto Tujuan</th>
-                    <th className="py-1.5 px-2 text-right">(-) Tagihan</th>
-                    <th className="py-1.5 px-2 text-right">(-) Transfer</th>
-                    <th className="py-1.5 px-2 text-right">(-) BBM</th>
-                    <th className="py-1.5 px-2 text-right">(+) LB</th>
-                    <th className="py-1.5 px-2 text-right">(+/-) Lain2</th>
-                    <th className="py-1.5 px-2 text-right">Total Setoran Masuk</th>
-                    <th className="py-1.5 px-2 text-center">Rincian</th>
+                    <td colSpan={12} className="p-3 text-center text-slate-500">
+                      Belum ada surat distribusi.
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filteredSuratList.length === 0 ? (
-                    <tr>
-                      <td colSpan={12} className="p-3 text-center text-slate-500">
-                        Belum ada surat distribusi.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredSuratList.map((s) => (
-                      <Fragment key={s.noSurat}>
-                        <tr className="hover:bg-sky-50/70">
-                          <td className="py-1 px-2 font-bold text-sky-900">{s.noSurat}</td>
-                          <td className="py-1 px-2">{s.tanggal}</td>
-                          <td className="py-1 px-2 font-bold">{s.sopir}</td>
-                          <td className="py-1 px-2 text-center">{s.resiList.length}</td>
-                          <td className="py-1 px-2 text-right tabular-nums">
-                            {fmtRp(s.totalTujuanBruto)}
-                          </td>
-                          <td className="py-1 px-2 text-right text-amber-600 tabular-nums">
-                            {fmtRp(s.tujuanTagihan)}
-                          </td>
-                          <td className="py-1 px-2 text-right text-sky-700 tabular-nums">
-                            {fmtRp(s.tujuanTransfer)}
-                          </td>
-                          <td className="py-1 px-2 text-right text-rose-600 tabular-nums">
-                            {fmtRp(s.bbm)}
-                          </td>
-                          <td className="py-1 px-2 text-right text-emerald-600 tabular-nums">
-                            {fmtRp(s.lb)}
-                          </td>
-                          <td className="py-1 px-2 text-right tabular-nums">{fmtRp(s.lainLain)}</td>
-                          <td className="py-1 px-2 text-right font-extrabold text-sky-950 bg-sky-50 tabular-nums">
-                            {fmtRp(s.netSetoran)}
-                          </td>
-                          <td className="py-1 px-2 text-center">
-                            <button
-                              onClick={() =>
-                                setExpandedSurat((prev) => ({
-                                  ...prev,
-                                  [s.noSurat]: !prev[s.noSurat],
-                                }))
-                              }
-                              className="px-2 py-0.5 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 rounded font-bold text-[10px] cursor-pointer"
-                            >
-                              📋 Lihat &amp; Edit Resi
-                            </button>
+                ) : (
+                  filteredSuratList.map((s) => (
+                    <Fragment key={s.noSurat}>
+                      <tr className="hover:bg-sky-50/70">
+                        <td className="py-1 px-2 font-bold text-sky-900">{s.noSurat}</td>
+                        <td className="py-1 px-2">{s.tanggal}</td>
+                        <td className="py-1 px-2 font-bold">{s.sopir}</td>
+                        <td className="py-1 px-2 text-center">{s.resiList.length}</td>
+                        <td className="py-1 px-2 text-right tabular-nums">
+                          {fmtRp(s.totalTujuanBruto)}
+                        </td>
+                        <td className="py-1 px-2 text-right text-amber-600 tabular-nums">
+                          {fmtRp(s.tujuanTagihan)}
+                        </td>
+                        <td className="py-1 px-2 text-right text-sky-700 tabular-nums">
+                          {fmtRp(s.tujuanTransfer)}
+                        </td>
+                        <td className="py-1 px-2 text-right text-rose-600 tabular-nums">
+                          {fmtRp(s.bbm)}
+                        </td>
+                        <td className="py-1 px-2 text-right text-emerald-600 tabular-nums">
+                          {fmtRp(s.lb)}
+                        </td>
+                        <td className="py-1 px-2 text-right tabular-nums">{fmtRp(s.lainLain)}</td>
+                        <td className="py-1 px-2 text-right font-extrabold text-sky-950 bg-sky-50 tabular-nums">
+                          {fmtRp(s.netSetoran)}
+                        </td>
+                        <td className="py-1 px-2 text-center">
+                          <button
+                            onClick={() =>
+                              setExpandedSurat((prev) => ({
+                                ...prev,
+                                [s.noSurat]: !prev[s.noSurat],
+                              }))
+                            }
+                            className="px-2 py-0.5 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 rounded font-bold text-[10px] cursor-pointer"
+                          >
+                            📋 Lihat &amp; Edit Resi
+                          </button>
+                        </td>
+                      </tr>
+                      {expandedSurat[s.noSurat] && (
+                        <tr className="bg-slate-50">
+                          <td colSpan={12} className="p-2 whitespace-normal">
+                            <div className="flex flex-wrap gap-1.5">
+                              {s.resiList.map((r: any) => (
+                                <div
+                                  key={r.resi}
+                                  className="flex items-center gap-1.5 px-2 py-1 bg-white border border-sky-200 rounded-lg text-[11px]"
+                                >
+                                  <span className="font-bold text-sky-900">{r.resi}</span>
+                                  <span>
+                                    ({r.penerimaAktual} | {fmtRp(r.tujuanNominal)} -{' '}
+                                    <strong>{r.bayar}</strong>)
+                                  </span>
+                                  <button
+                                    onClick={() =>
+                                      setEditDistItem({
+                                        ...r,
+                                        sopir: r.sopir || s.sopir || '',
+                                        tanggalISO: r.tanggalISO || s.tanggalISO || '',
+                                        bayar: ['LUNAS', 'TAGIHAN', 'TRANSFER'].includes(
+                                          (r.bayar || '').toUpperCase()
+                                        )
+                                          ? r.bayar.toUpperCase()
+                                          : 'LUNAS',
+                                      })
+                                    }
+                                    className="px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded font-bold text-[10px] cursor-pointer"
+                                  >
+                                    ✏️ Edit
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
                           </td>
                         </tr>
-                        {expandedSurat[s.noSurat] && (
-                          <tr className="bg-slate-50">
-                            <td colSpan={12} className="p-2 whitespace-normal">
-                              <div className="flex flex-wrap gap-1.5">
-                                {s.resiList.map((r: any) => (
-                                  <div
-                                    key={r.resi}
-                                    className="flex items-center gap-1.5 px-2 py-1 bg-white border border-sky-200 rounded-lg text-[11px]"
-                                  >
-                                    <span className="font-bold text-sky-900">{r.resi}</span>
-                                    <span>
-                                      ({r.penerimaAktual} | {fmtRp(r.tujuanNominal)} -{' '}
-                                      <strong>{r.bayar}</strong>)
-                                    </span>
-                                    <button
-                                      onClick={() =>
-                                        setEditDistItem({
-                                          ...r,
-                                          sopir: r.sopir || s.sopir || '',
-                                          tanggalISO: r.tanggalISO || s.tanggalISO || '',
-                                          bayar: ['LUNAS', 'TAGIHAN', 'TRANSFER'].includes(
-                                            (r.bayar || '').toUpperCase()
-                                          )
-                                            ? r.bayar.toUpperCase()
-                                            : 'LUNAS',
-                                        })
-                                      }
-                                      className="px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded font-bold text-[10px] cursor-pointer"
-                                    >
-                                      ✏️ Edit
-                                    </button>
-                                  </div>
-                                ))}
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                      )}
+                    </Fragment>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
       {/* SUB-MENU 2: DATA BARANG SUDAH TERDISTRIBUSI */}
       {distSubTab === 'realisasi' && (
-        <div className="bg-white rounded-xl border border-sky-200 shadow-sm p-2.5 flex-1 flex flex-col min-h-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2 shrink-0">
-            <h2 className="font-extrabold text-xs text-sky-950">
-              ✅ Data Barang Sudah Terdistribusi — {activeCabang} (
-              {dSum.totalResi.toLocaleString('id-ID')} Resi)
-            </h2>
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-white">
+          {/* Strip Filter & Ringkasan Biru Muda */}
+          <div className="bg-sky-100 border-b border-sky-200 shrink-0">
+            <div className="px-4 py-1.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                <div>
+                  <span className="text-slate-600 font-semibold">Total:</span>{' '}
+                  <strong className="text-blue-950 font-black">
+                    {dSum.totalResi.toLocaleString('id-ID')} Resi /{' '}
+                    {dSum.totalColy.toLocaleString('id-ID')} Coly
+                  </strong>
+                  <span className="text-slate-500 ml-1">
+                    ({Number(dSum.totalKg || 0).toLocaleString('id-ID')} Kg •{' '}
+                    {Number(dSum.totalM3 || 0).toLocaleString('id-ID')} M3)
+                  </span>
+                </div>
+                <div>
+                  <span className="text-teal-800 font-semibold">Omset:</span>{' '}
+                  <strong className="text-teal-800 font-black">{fmtRp(totalOmsetDist)}</strong>
+                </div>
+                <div>
+                  <span className="text-emerald-800 font-semibold">Lunas:</span>{' '}
+                  <strong className="text-emerald-700 font-black">
+                    {fmtRp(dSum.tujuanLunas)}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-amber-800 font-semibold">Tagihan:</span>{' '}
+                  <strong className="text-amber-700 font-black">
+                    {fmtRp(dSum.tujuanTagihan)}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-sky-800 font-semibold">TF:</span>{' '}
+                  <strong className="text-sky-700 font-black">
+                    {fmtRp(dSum.tujuanTransfer || 0)}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-indigo-800 font-semibold">VA:</span>{' '}
+                  <strong className="text-indigo-700 font-black">
+                    {fmtRp(dSum.totalVa || 0)}
+                  </strong>
+                </div>
+              </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <div className="flex items-center gap-1 bg-slate-50 border border-slate-300 rounded-lg px-2 py-0.5">
-                <span className="text-slate-500 font-semibold">Dari:</span>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <div className="flex items-center gap-1 bg-white border border-sky-300 rounded-lg px-2 py-0.5">
+                  <span className="text-slate-500 font-semibold">Dari:</span>
+                  <input
+                    type="date"
+                    value={distStartDate}
+                    onChange={(e) => {
+                      setDistStartDate(e.target.value);
+                      setDistPage(1);
+                    }}
+                    className="bg-transparent font-bold text-slate-800 focus:outline-none"
+                  />
+                  <span className="text-slate-400">s/d</span>
+                  <input
+                    type="date"
+                    value={distEndDate}
+                    onChange={(e) => {
+                      setDistEndDate(e.target.value);
+                      setDistPage(1);
+                    }}
+                    className="bg-transparent font-bold text-slate-800 focus:outline-none"
+                  />
+                </div>
+
                 <input
-                  type="date"
-                  value={distStartDate}
+                  type="text"
+                  value={searchDist}
                   onChange={(e) => {
-                    setDistStartDate(e.target.value);
+                    setSearchDist(e.target.value);
                     setDistPage(1);
                   }}
-                  className="bg-transparent font-bold text-slate-800 focus:outline-none"
+                  placeholder="Cari resi / sopir / penerima aktual..."
+                  className="px-2.5 py-1 text-[11px] bg-white border border-sky-300 rounded-lg w-52 focus:outline-none focus:border-sky-600"
                 />
-                <span className="text-slate-400">s/d</span>
-                <input
-                  type="date"
-                  value={distEndDate}
-                  onChange={(e) => {
-                    setDistEndDate(e.target.value);
-                    setDistPage(1);
-                  }}
-                  className="bg-transparent font-bold text-slate-800 focus:outline-none"
-                />
-              </div>
 
-              <input
-                type="text"
-                value={searchDist}
-                onChange={(e) => {
-                  setSearchDist(e.target.value);
-                  setDistPage(1);
-                }}
-                placeholder="Cari resi / sopir / penerima aktual..."
-                className="px-2.5 py-1 text-[11px] border border-slate-300 rounded-lg w-56 focus:outline-none focus:border-sky-600"
-              />
-
-              {(distStartDate || distEndDate || searchDist) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDistStartDate('');
-                    setDistEndDate('');
-                    setSearchDist('');
-                    setDistPage(1);
-                  }}
-                  className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10px] cursor-pointer"
-                >
-                  ✕ Reset
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] mb-2 shrink-0">
-            <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
-              <div className="text-slate-50">
-                {showTableRows ? 'Terdistribusi (Hasil Filter)' : 'Total Terdistribusi'}
-              </div>
-              <div className="font-extrabold text-slate-900 text-xs">
-                {dSum.totalResi.toLocaleString('id-ID')} Resi /{' '}
-                {dSum.totalColy.toLocaleString('id-ID')} Coly
-              </div>
-            </div>
-            <div className="p-2 rounded-lg bg-sky-50 border border-sky-200">
-              <div className="text-sky-700">Total Berat &amp; Kubikasi</div>
-              <div className="font-extrabold text-sky-900 text-xs">
-                {Number(dSum.totalKg || 0).toLocaleString('id-ID')} Kg •{' '}
-                {Number(dSum.totalM3 || 0).toLocaleString('id-ID')} M3
-              </div>
-            </div>
-            <div className="p-2 rounded-lg bg-teal-50 border border-teal-200">
-              <div className="text-teal-700 font-semibold">Total Omset Terdistribusi</div>
-              <div className="font-black text-teal-950 text-xs">
-                {fmtRp(
-                  dSum.totalOmset ||
-                    Number(dSum.totalTunai || 0) +
-                      Number(dSum.tujuanLunas || 0) +
-                      Number(dSum.tujuanTagihan || 0) +
-                      Number(dSum.tujuanTransfer || 0) +
-                      Number(dSum.totalVa || 0)
+                {(distStartDate || distEndDate || searchDist) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDistStartDate('');
+                      setDistEndDate('');
+                      setSearchDist('');
+                      setDistPage(1);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[10px] cursor-pointer"
+                  >
+                    ✕ Reset
+                  </button>
                 )}
-              </div>
-              <div className="text-[10px] text-teal-800 font-semibold mt-0.5">
-                Transfer: {fmtRp(dSum.tujuanTransfer || 0)} • VA: {fmtRp(dSum.totalVa || 0)}
-              </div>
-            </div>
-            <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
-              <div className="text-emerald-700">Tujuan (LUNAS)</div>
-              <div className="font-extrabold text-emerald-900 text-xs">
-                {fmtRp(dSum.tujuanLunas)}
-              </div>
-            </div>
-            <div className="p-2 rounded-lg bg-amber-50 border border-amber-200">
-              <div className="text-amber-700">Tujuan (TAGIHAN)</div>
-              <div className="font-extrabold text-amber-900 text-xs">
-                {fmtRp(dSum.tujuanTagihan)}
               </div>
             </div>
           </div>
 
           {!showTableRows ? (
-            <div className="flex-1 flex flex-col items-center justify-center border border-dashed border-sky-300 rounded-xl bg-sky-50/40 p-6 text-center">
+            <div className="flex-1 flex flex-col items-center justify-center bg-sky-50/40 p-6 text-center">
               <div className="text-sm font-extrabold text-sky-950">
                 📅 Pilih Rentang Tanggal atau Ketik Kolom Pencarian untuk Menampilkan Data
               </div>
@@ -950,7 +951,7 @@ export default function DistribusiTab({
             </div>
           ) : (
             <>
-              <div className="overflow-auto flex-1 min-h-0 border border-slate-200 rounded-lg">
+              <div className="overflow-auto flex-1 min-h-0">
                 <table className="w-full border-collapse text-[11px] leading-tight">
                   <thead className="bg-sky-800 text-white sticky top-0 z-10">
                     <tr>
@@ -1091,8 +1092,8 @@ export default function DistribusiTab({
                 </table>
               </div>
 
-              <div className="mt-2 pt-1.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
-                <div className="text-slate-600">
+              <div className="px-4 py-1.5 bg-sky-100 border-t border-sky-200 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+                <div className="text-slate-700">
                   Menampilkan{' '}
                   <b>
                     {dPag.totalRows === 0 ? 0 : (dPag.page - 1) * dPag.pageSize + 1}–
@@ -1108,7 +1109,7 @@ export default function DistribusiTab({
                       setDistPageSize(Number(e.target.value));
                       setDistPage(1);
                     }}
-                    className="px-2 py-1 border border-slate-300 rounded bg-white font-bold text-slate-700"
+                    className="px-2 py-1 border border-sky-300 rounded bg-white font-bold text-slate-700"
                   >
                     <option value={50}>50 / hal</option>
                     <option value={100}>100 / hal</option>
@@ -1119,7 +1120,7 @@ export default function DistribusiTab({
                     type="button"
                     disabled={dPag.page <= 1}
                     onClick={() => setDistPage((p) => Math.max(1, p - 1))}
-                    className="px-2.5 py-1 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
+                    className="px-2.5 py-1 border border-sky-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
                   >
                     ‹ Sebelumnya
                   </button>
@@ -1130,7 +1131,7 @@ export default function DistribusiTab({
                     type="button"
                     disabled={dPag.page >= dPag.totalPages}
                     onClick={() => setDistPage((p) => Math.min(dPag.totalPages, p + 1))}
-                    className="px-2.5 py-1 border border-slate-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
+                    className="px-2.5 py-1 border border-sky-300 rounded bg-white hover:bg-slate-50 disabled:opacity-40 font-bold cursor-pointer"
                   >
                     Berikutnya ›
                   </button>
