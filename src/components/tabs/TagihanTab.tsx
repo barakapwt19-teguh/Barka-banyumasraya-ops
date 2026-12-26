@@ -89,9 +89,52 @@ export default function TagihanTab({
   const belumLunasDistCount = tagihanData.distribusiRows.filter((r) => r.status !== 'LUNAS').length;
   const belumLunasKirimCount = tagihanData.kirimRows.filter((r) => r.status !== 'LUNAS').length;
 
+  const renderStatusBadge = (status: string) => {
+    if (status === 'LUNAS') {
+      return (
+        <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-emerald-100 text-emerald-800">
+          LUNAS
+        </span>
+      );
+    }
+    if (status === 'SEBAGIAN') {
+      return (
+        <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-orange-100 text-orange-800">
+          SEBAGIAN
+        </span>
+      );
+    }
+    return (
+      <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-amber-100 text-amber-800">
+        BELUM LUNAS
+      </span>
+    );
+  };
+
+  const renderRiwayatBayar = (t: any) => {
+    if (t.status === 'BELUM LUNAS') return '-';
+    const list = Array.isArray(t.riwayatBayar) ? t.riwayatBayar : [];
+    const ringkas =
+      list.length > 0
+        ? list.map((r: any) => `${r.tgl} (${r.metode} ${fmtRp(r.nominal)})`).join(' + ')
+        : `${t.tglLunas} (${t.metodeBayar} - ${fmtRp(t.nominalBayar)})`;
+
+    if (t.status === 'SEBAGIAN') {
+      return (
+        <div className="leading-tight">
+          <div>{ringkas}</div>
+          <div className="text-[10px] font-bold text-orange-700">
+            Sisa: {fmtRp(t.sisaTagihan)}
+          </div>
+        </div>
+      );
+    }
+    return ringkas;
+  };
+
   return (
     <div className="bg-sky-100 h-full w-full flex flex-col overflow-hidden">
-      {/* HEADER UTAMA (TERKUNCI DIAM DI ATAS) */}
+      {/* HEADER UTAMA */}
       <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <h2 className="font-extrabold text-sm tracking-tight text-white truncate">
@@ -99,7 +142,7 @@ export default function TagihanTab({
             <span className="text-amber-300">{activeCabang}</span>
           </h2>
           <span className="hidden xl:inline text-[11px] text-sky-200/80">
-            • Monitoring pelunasan tagihan distribusi &amp; barang kirim
+            - Monitoring pelunasan tagihan distribusi &amp; barang kirim
           </span>
         </div>
 
@@ -121,6 +164,7 @@ export default function TagihanTab({
           >
             <option value="ALL">Semua Status</option>
             <option value="BELUM LUNAS">BELUM LUNAS</option>
+            <option value="SEBAGIAN">SEBAGIAN</option>
             <option value="LUNAS">SUDAH LUNAS</option>
           </select>
           <button
@@ -133,9 +177,8 @@ export default function TagihanTab({
         </div>
       </div>
 
-      {/* STRIP RINGKASAN & SUB-TAB SWITCHER (BIRU MUDA, TERKUNCI DIAM DI ATAS) */}
+      {/* STRIP RINGKASAN & SUB-TAB SWITCHER */}
       <div className="bg-sky-100 border-b border-sky-200 px-4 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 shrink-0">
-        {/* Kiri: Sub-Tab Switcher */}
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
@@ -161,7 +204,6 @@ export default function TagihanTab({
           </button>
         </div>
 
-        {/* Kanan: Strip Ringkasan Rapat */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
           <div>
             <span className="text-slate-600 font-semibold">Distribusi:</span>{' '}
@@ -184,7 +226,7 @@ export default function TagihanTab({
             </strong>
           </div>
           <div>
-            <span className="text-emerald-800 font-semibold">Sudah Lunas:</span>{' '}
+            <span className="text-emerald-800 font-semibold">Sudah Dibayar:</span>{' '}
             <strong className="text-emerald-700 font-black tabular-nums">
               {fmtRp(tagihanData.summary.totalSudahLunas)}
             </strong>
@@ -192,7 +234,7 @@ export default function TagihanTab({
         </div>
       </div>
 
-      {/* TABEL UTAMA (MENYATU PENUH EDGE-TO-EDGE) */}
+      {/* TABEL DISTRIBUSI */}
       {tagihanSubTab === 'DISTRIBUSI' && (
         <div className="flex-1 min-h-0 overflow-auto bg-white">
           <table className="w-full text-[11px] leading-tight border-collapse whitespace-nowrap">
@@ -231,30 +273,25 @@ export default function TagihanTab({
                     <td className="py-1.5 px-2 text-right font-bold tabular-nums">
                       {fmtRp(t.nominalTagihan)}
                     </td>
-                    <td className="py-1.5 px-2 text-center">
-                      <span
-                        className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                          t.status === 'LUNAS'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {t.status}
-                      </span>
-                    </td>
-                    <td className="py-1.5 px-2">
-                      {t.status === 'LUNAS'
-                        ? `${t.tglLunas} (${t.metodeBayar} - ${fmtRp(t.nominalBayar)})`
-                        : '-'}
-                    </td>
+                    <td className="py-1.5 px-2 text-center">{renderStatusBadge(t.status)}</td>
+                    <td className="py-1.5 px-2">{renderRiwayatBayar(t)}</td>
                     <td className="py-1.5 px-2 text-center">
                       {t.status !== 'LUNAS' && (
                         <button
                           type="button"
-                          onClick={() => onOpenLunas(t)}
-                          className="px-2.5 py-0.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded text-[10px] cursor-pointer"
+                          onClick={() =>
+                            onOpenLunas({
+                              ...t,
+                              nominalTagihanDefault: t.sisaTagihan ?? t.nominalTagihan,
+                            })
+                          }
+                          className={`px-2.5 py-0.5 text-white font-bold rounded text-[10px] cursor-pointer ${
+                            t.status === 'SEBAGIAN'
+                              ? 'bg-orange-600 hover:bg-orange-700'
+                              : 'bg-emerald-700 hover:bg-emerald-800'
+                          }`}
                         >
-                          ✓ Lunasi
+                          {t.status === 'SEBAGIAN' ? '+ Bayar Sisa' : '✓ Lunasi'}
                         </button>
                       )}
                     </td>
@@ -266,6 +303,7 @@ export default function TagihanTab({
         </div>
       )}
 
+      {/* TABEL BARANG KIRIM */}
       {tagihanSubTab === 'KIRIM' && (
         <div className="flex-1 min-h-0 overflow-auto bg-white">
           <table className="w-full text-[11px] leading-tight border-collapse whitespace-nowrap">
@@ -304,30 +342,25 @@ export default function TagihanTab({
                     <td className="py-1.5 px-2 text-right font-bold tabular-nums">
                       {fmtRp(t.nominalTagihan)}
                     </td>
-                    <td className="py-1.5 px-2 text-center">
-                      <span
-                        className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                          t.status === 'LUNAS'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {t.status}
-                      </span>
-                    </td>
-                    <td className="py-1.5 px-2">
-                      {t.status === 'LUNAS'
-                        ? `${t.tglLunas} (${t.metodeBayar} - ${fmtRp(t.nominalBayar)})`
-                        : '-'}
-                    </td>
+                    <td className="py-1.5 px-2 text-center">{renderStatusBadge(t.status)}</td>
+                    <td className="py-1.5 px-2">{renderRiwayatBayar(t)}</td>
                     <td className="py-1.5 px-2 text-center">
                       {t.status !== 'LUNAS' && (
                         <button
                           type="button"
-                          onClick={() => onOpenLunas(t)}
-                          className="px-2.5 py-0.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded text-[10px] cursor-pointer"
+                          onClick={() =>
+                            onOpenLunas({
+                              ...t,
+                              nominalTagihanDefault: t.sisaTagihan ?? t.nominalTagihan,
+                            })
+                          }
+                          className={`px-2.5 py-0.5 text-white font-bold rounded text-[10px] cursor-pointer ${
+                            t.status === 'SEBAGIAN'
+                              ? 'bg-orange-600 hover:bg-orange-700'
+                              : 'bg-emerald-700 hover:bg-emerald-800'
+                          }`}
                         >
-                          ✓ Lunasi
+                          {t.status === 'SEBAGIAN' ? '+ Bayar Sisa' : '✓ Lunasi'}
                         </button>
                       )}
                     </td>

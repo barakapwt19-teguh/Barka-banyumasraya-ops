@@ -27,6 +27,25 @@ export default function TerimaTab({
   const [loadingManifes, setLoadingManifes] = useState(false);
   const [openPasteManifes, setOpenPasteManifes] = useState(false);
   const [rawPasteManifes, setRawPasteManifes] = useState('');
+  const [manifesOverrides, setManifesOverrides] = useState<
+    Record<
+      number,
+      {
+        tglMasuk?: string;
+        resi?: string;
+        pengirim?: string;
+        penerima?: string;
+        tuj?: string;
+        coly?: string;
+        kg?: string;
+        m3?: string;
+        tunai?: string;
+        tujuan?: string;
+        va?: string;
+        ket?: string;
+      }
+    >
+  >({});
   const [searchManifes, setSearchManifes] = useState('');
   const [openBuktiBayar, setOpenBuktiBayar] = useState(false);
 
@@ -50,7 +69,7 @@ export default function TerimaTab({
 
   const parsedManifes = useMemo(() => {
     const dbSet = new Set(existingResis.map((r) => r.toUpperCase()));
-    const seenInPaste = new Set<string>();
+    const seenInPaste = new Set<string>();    
 
     return rawPasteManifes
       .split(/\r?\n/)
@@ -60,19 +79,20 @@ export default function TerimaTab({
         const c = line.split('\t').map((x) => x.trim());
         const hasCabPrefix = CABANG_LIST.includes((c[0] || '').toUpperCase());
         const offset = hasCabPrefix ? 1 : 0;
+        const ov = manifesOverrides[idx] || {};
 
-        const tglMasuk = c[offset + 2] || '';
-        const pengirim = (c[offset + 3] || '').toUpperCase();
-        const resi = (c[offset + 4] || '').toUpperCase();
-        const penerima = (c[offset + 5] || '').toUpperCase();
-        const tuj = (c[offset + 6] || '').toUpperCase();
+        const tglMasuk = ov.tglMasuk !== undefined ? ov.tglMasuk : c[offset + 2] || '';
+        const pengirim = (ov.pengirim !== undefined ? ov.pengirim : c[offset + 3] || '').toUpperCase();
+        const resi = (ov.resi !== undefined ? ov.resi : c[offset + 4] || '').toUpperCase();
+        const penerima = (ov.penerima !== undefined ? ov.penerima : c[offset + 5] || '').toUpperCase();
+        const tuj = (ov.tuj !== undefined ? ov.tuj : c[offset + 6] || '').toUpperCase();
 
-        const rawColy = c[offset + 7] ?? '';
-        const rawKg = c[offset + 8] ?? '';
-        const rawM3 = c[offset + 9] ?? '';
-        const rawTunai = c[offset + 10] ?? '';
-        const rawTujuan = c[offset + 11] ?? '';
-        const rawVa = c[offset + 12] ?? '';
+        const rawColy = ov.coly !== undefined ? ov.coly : c[offset + 7] ?? '';
+        const rawKg = ov.kg !== undefined ? ov.kg : c[offset + 8] ?? '';
+        const rawM3 = ov.m3 !== undefined ? ov.m3 : c[offset + 9] ?? '';
+        const rawTunai = ov.tunai !== undefined ? ov.tunai : c[offset + 10] ?? '';
+        const rawTujuan = ov.tujuan !== undefined ? ov.tujuan : c[offset + 11] ?? '';
+        const rawVa = ov.va !== undefined ? ov.va : c[offset + 12] ?? '';
 
         const numColy = parseNum(rawColy);
         const numKg = parseNum(rawKg);
@@ -82,7 +102,7 @@ export default function TerimaTab({
         const numVa = parseNum(rawVa);
 
         // Hilangkan kode cabang asal seperti 002SPK / 002BSA dari kolom keterangan
-        const rawKet = c[offset + 13] || '';
+        const rawKet = ov.ket !== undefined ? ov.ket : c[offset + 13] || '';
         const cleanKet = /^\d{3}[A-Z]{2,5}$/i.test(rawKet) ? '' : rawKet;
 
         const errors: string[] = [];
@@ -154,6 +174,7 @@ export default function TerimaTab({
       setRawPasteManifes('');
       setOpenPasteManifes(false);
       loadManifes();
+      setManifesOverrides({});
     } else {
       notify(data.error || 'Gagal menyimpan manifes', 'err');
     }
@@ -224,53 +245,154 @@ export default function TerimaTab({
           <textarea
             rows={4}
             value={rawPasteManifes}
-            onChange={(e) => setRawPasteManifes(e.target.value)}
+            onChange={(e) => { setRawPasteManifes(e.target.value); setManifesOverrides({}); }}
             placeholder="Tempel (Ctrl+V) baris dari Excel/Spreadsheet di sini..."
             className="w-full p-2 border border-slate-300 rounded font-mono text-[11px]"
           />
 
           {/* PRATINJAU VALIDASI ANTI-KOSONG & ANTI-DOBEL */}
           {parsedManifes.length > 0 && (
-            <div className="overflow-auto max-h-48 border border-slate-200 rounded">
+            <div className="overflow-auto max-h-56 border border-slate-200 rounded">
               <table className="w-full border-collapse whitespace-nowrap text-[11px]">
-                <thead className="bg-slate-800 text-white sticky top-0">
+                <thead className="bg-slate-800 text-white sticky top-0 z-10">
                   <tr>
                     <th className="p-1.5 text-center">Brs</th>
                     <th className="p-1.5 text-left">Status Validasi</th>
-                    <th className="p-1.5 text-left">Tgl Masuk</th>
-                    <th className="p-1.5 text-left">No. Resi</th>
-                    <th className="p-1.5 text-left">Pengirim</th>
-                    <th className="p-1.5 text-left">Penerima</th>
-                    <th className="p-1.5 text-left">Tujuan</th>
+                    <th className="p-1.5 text-left">Tgl Masuk *</th>
+                    <th className="p-1.5 text-left">No. Resi *</th>
+                    <th className="p-1.5 text-left">Pengirim *</th>
+                    <th className="p-1.5 text-left">Penerima *</th>
+                    <th className="p-1.5 text-left">Tujuan *</th>
+                    <th className="p-1.5 text-right">Coly *</th>
+                    <th className="p-1.5 text-right">Kg</th>
+                    <th className="p-1.5 text-right">M3</th>
                     <th className="p-1.5 text-right">Tunai</th>
                     <th className="p-1.5 text-right">Tujuan COD</th>
                     <th className="p-1.5 text-right">VA</th>
+                    <th className="p-1.5 text-left">Ket</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {parsedManifes.map((p) => (
-                    <tr
-                      key={p.rowNum}
-                      className={p.isValid ? 'bg-white' : 'bg-red-50 text-red-900'}
-                    >
-                      <td className="p-1 text-center font-bold">{p.rowNum}</td>
-                      <td className="p-1 font-bold">
-                        {p.isValid ? (
-                          <span className="text-emerald-700">✅ SIAP</span>
-                        ) : (
-                          <span className="text-red-700">❌ {p.errorMsg}</span>
-                        )}
-                      </td>
-                      <td className="p-1">{p.tglMasuk || '-'}</td>
-                      <td className="p-1 font-bold">{p.resi || '-'}</td>
-                      <td className="p-1">{p.pengirim || '-'}</td>
-                      <td className="p-1">{p.penerima || '-'}</td>
-                      <td className="p-1">{p.tuj || '-'}</td>
-                      <td className="p-1 text-right">{p.tunai}</td>
-                      <td className="p-1 text-right">{p.tujuan}</td>
-                      <td className="p-1 text-right">{p.va}</td>
-                    </tr>
-                  ))}
+                  {parsedManifes.map((p) => {
+                    const updateRow = (patch: Partial<(typeof manifesOverrides)[number]>) =>
+                      setManifesOverrides((prev) => ({
+                        ...prev,
+                        [p.rowNum - 1]: { ...prev[p.rowNum - 1], ...patch },
+                      }));
+
+                    return (
+                      <tr
+                        key={p.rowNum}
+                        className={p.isValid ? 'bg-white' : 'bg-red-50 text-red-900'}
+                      >
+                        <td className="p-1 text-center font-bold">{p.rowNum}</td>
+                        <td className="p-1 font-bold">
+                          {p.isValid ? (
+                            <span className="text-emerald-700">✅ SIAP</span>
+                          ) : (
+                            <span className="text-red-700">❌ {p.errorMsg}</span>
+                          )}
+                        </td>
+                        <td className="p-1">
+                          <input
+                            type="text"
+                            value={p.tglMasuk}
+                            onChange={(e) => updateRow({ tglMasuk: e.target.value })}
+                            className="w-20 px-1 py-0.5 border border-slate-300 rounded bg-white text-[11px]"
+                          />
+                        </td>
+                        <td className="p-1">
+                          <input
+                            type="text"
+                            value={p.resi}
+                            onChange={(e) => updateRow({ resi: e.target.value })}
+                            className="w-32 px-1 py-0.5 border border-slate-300 rounded bg-white font-bold text-[11px] uppercase"
+                          />
+                        </td>
+                        <td className="p-1">
+                          <input
+                            type="text"
+                            value={p.pengirim}
+                            onChange={(e) => updateRow({ pengirim: e.target.value })}
+                            className="w-28 px-1 py-0.5 border border-slate-300 rounded bg-white text-[11px] uppercase"
+                          />
+                        </td>
+                        <td className="p-1">
+                          <input
+                            type="text"
+                            value={p.penerima}
+                            onChange={(e) => updateRow({ penerima: e.target.value })}
+                            className="w-28 px-1 py-0.5 border border-slate-300 rounded bg-white text-[11px] uppercase"
+                          />
+                        </td>
+                        <td className="p-1">
+                          <input
+                            type="text"
+                            value={p.tuj}
+                            onChange={(e) => updateRow({ tuj: e.target.value })}
+                            className="w-20 px-1 py-0.5 border border-slate-300 rounded bg-white text-[11px] uppercase"
+                          />
+                        </td>
+                        <td className="p-1 text-right">
+                          <input
+                            type="text"
+                            value={p.coly}
+                            onChange={(e) => updateRow({ coly: e.target.value })}
+                            className="w-12 px-1 py-0.5 text-right border border-slate-300 rounded bg-white text-[11px]"
+                          />
+                        </td>
+                        <td className="p-1 text-right">
+                          <input
+                            type="text"
+                            value={p.kg}
+                            onChange={(e) => updateRow({ kg: e.target.value })}
+                            className="w-14 px-1 py-0.5 text-right border border-slate-300 rounded bg-white text-[11px]"
+                          />
+                        </td>
+                        <td className="p-1 text-right">
+                          <input
+                            type="text"
+                            value={p.m3}
+                            onChange={(e) => updateRow({ m3: e.target.value })}
+                            className="w-14 px-1 py-0.5 text-right border border-slate-300 rounded bg-white text-[11px]"
+                          />
+                        </td>
+                        <td className="p-1 text-right">
+                          <input
+                            type="text"
+                            value={p.tunai}
+                            onChange={(e) => updateRow({ tunai: e.target.value })}
+                            className="w-20 px-1 py-0.5 text-right border border-slate-300 rounded bg-white text-[11px]"
+                          />
+                        </td>
+                        <td className="p-1 text-right">
+                          <input
+                            type="text"
+                            value={p.tujuan}
+                            onChange={(e) => updateRow({ tujuan: e.target.value })}
+                            className="w-20 px-1 py-0.5 text-right border border-slate-300 rounded bg-white text-[11px]"
+                          />
+                        </td>
+                        <td className="p-1 text-right">
+                          <input
+                            type="text"
+                            value={p.va}
+                            onChange={(e) => updateRow({ va: e.target.value })}
+                            className="w-20 px-1 py-0.5 text-right border border-slate-300 rounded bg-white text-[11px]"
+                          />
+                        </td>
+                        <td className="p-1">
+                          <input
+                            type="text"
+                            value={p.ket}
+                            onChange={(e) => updateRow({ ket: e.target.value })}
+                            placeholder="Ket..."
+                            className="w-24 px-1 py-0.5 border border-slate-300 rounded bg-white text-[11px]"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -37,7 +37,24 @@ export default function KirimTab({
   const [openPasteKirim, setOpenPasteKirim] = useState(false);
   const [rawPasteKirim, setRawPasteKirim] = useState('');
   const [kirimOverrides, setKirimOverrides] = useState<
-    Record<number, { bayar?: string; ket?: string }>
+    Record<
+      number,
+      {
+        tglBrg?: string;
+        resi?: string;
+        pengirim?: string;
+        penerima?: string;
+        tujuan?: string;
+        partai?: string;
+        kg?: string;
+        m3?: string;
+        tunai?: string;
+        tujuanNom?: string;
+        va?: string;
+        bayar?: string;
+        ket?: string;
+      }
+    >
   >({});
 
   // Filter & Paginasi Barang Kirim
@@ -100,18 +117,18 @@ export default function KirimTab({
         const c = line.split('\t').map((x) => x.trim());
         const ov = kirimOverrides[idx] || {};
 
-        const tglBrg = c[0] || '';
+        const tglBrg = ov.tglBrg !== undefined ? ov.tglBrg : c[0] || '';
         const tglBrkt = c[1] || tglBrg;
-        const pengirim = (c[2] || '').toUpperCase();
-        const resi = (c[3] || '').toUpperCase();
-        const penerima = (c[4] || '').toUpperCase();
-        const tujuan = (c[5] || '').toUpperCase().replace(/^\d{3}/, '');
-        const partai = c[6] || '0';
-        const kg = c[7] || '0';
-        const m3 = c[8] || '0';
-        const tunai = c[9] || '0';
-        const tujuanNom = c[10] || '0';
-        const va = c[11] || '0';
+        const pengirim = (ov.pengirim !== undefined ? ov.pengirim : c[2] || '').toUpperCase();
+        const resi = (ov.resi !== undefined ? ov.resi : c[3] || '').toUpperCase();
+        const penerima = (ov.penerima !== undefined ? ov.penerima : c[4] || '').toUpperCase();
+        const tujuan = (ov.tujuan !== undefined ? ov.tujuan : c[5] || '').toUpperCase().replace(/^\d{3}/, '');
+        const partai = ov.partai !== undefined ? ov.partai : c[6] || '0';
+        const kg = ov.kg !== undefined ? ov.kg : c[7] || '0';
+        const m3 = ov.m3 !== undefined ? ov.m3 : c[8] || '0';
+        const tunai = ov.tunai !== undefined ? ov.tunai : c[9] || '0';
+        const tujuanNom = ov.tujuanNom !== undefined ? ov.tujuanNom : c[10] || '0';
+        const va = ov.va !== undefined ? ov.va : c[11] || '0';
         const bayar = (ov.bayar !== undefined ? ov.bayar : c[12] || '').toUpperCase();
         const ket = ov.ket !== undefined ? ov.ket : c[14] || '';
 
@@ -355,6 +372,7 @@ export default function KirimTab({
                 const val = e.target.value;
                 setRawPasteKirim(val);
                 if (!val.trim()) setKirimOverrides({});
+                setKirimOverrides({});
               }}
               placeholder="Tempel (Ctrl+V) baris barang kirim dari Excel di sini..."
               className="w-full p-2 border border-slate-300 rounded font-mono text-[11px] bg-white"
@@ -411,88 +429,145 @@ export default function KirimTab({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
-                        {parsedKirim.map((p) => (
-                          <tr
-                            key={p.rowNum}
-                            className={
-                              p.isValid ? 'bg-white hover:bg-slate-50' : 'bg-rose-50 text-rose-900'
-                            }
-                          >
-                            <td className="px-1 py-1 text-center font-bold whitespace-nowrap">{p.rowNum}</td>
-                            <td
-                              className="px-1 py-1 font-bold max-w-[115px] truncate"
-                              title={p.isValid ? 'SIAP' : p.errorMsg}
+                        {parsedKirim.map((p) => {
+                          const updateRow = (patch: Partial<(typeof kirimOverrides)[number]>) =>
+                            setKirimOverrides((prev) => ({
+                              ...prev,
+                              [p.rowNum - 1]: { ...prev[p.rowNum - 1], ...patch },
+                            }));
+
+                          return (
+                            <tr
+                              key={p.rowNum}
+                              className={p.isValid ? 'bg-white hover:bg-slate-50' : 'bg-rose-50 text-rose-900'}
                             >
-                              {p.isValid ? (
-                                <span className="text-emerald-700">✅ SIAP</span>
-                              ) : (
-                                <span className="text-rose-700">❌ {p.errorMsg}</span>
-                              )}
-                            </td>
-                            <td className="px-1 py-1 whitespace-nowrap">{p.tglBrg || '-'}</td>
-                            <td className="px-1 py-1 font-bold text-blue-900 whitespace-nowrap">{p.resi || '-'}</td>
-                            <td
-                              className="px-1 py-1 max-w-[95px] truncate"
-                              title={p.pengirim || '-'}
-                            >
-                              {p.pengirim || '-'}
-                            </td>
-                            <td
-                              className="px-1 py-1 max-w-[100px] truncate"
-                              title={p.penerima || '-'}
-                            >
-                              {p.penerima || '-'}
-                            </td>
-                            <td className="px-1 py-1 text-center font-semibold whitespace-nowrap">{p.tujuan || '-'}</td>
-                            <td className="px-1 py-1 text-center whitespace-nowrap">{p.partai}</td>
-                            <td className="px-1 py-1 text-right whitespace-nowrap">{p.kg}</td>
-                            <td className="px-1 py-1 text-right whitespace-nowrap">{p.m3}</td>
-                            <td className="px-1 py-1 text-right font-semibold whitespace-nowrap">{p.tunai}</td>
-                            <td className="px-1 py-1 text-right whitespace-nowrap">{p.tujuanNom}</td>
-                            <td className="px-1 py-1 text-right whitespace-nowrap">{p.va}</td>
-                            <td className="px-1 py-1 text-center whitespace-nowrap">
-                              <select
-                                value={p.bayar}
-                                onChange={(e) =>
-                                  setKirimOverrides((prev) => ({
-                                    ...prev,
-                                    [p.rowNum - 1]: {
-                                      ...prev[p.rowNum - 1],
-                                      bayar: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className={`px-0.5 py-0.5 border rounded text-[10px] font-bold focus:outline-none ${
-                                  p.numTunai > 0 && !p.bayar
-                                    ? 'border-rose-500 bg-rose-100 text-rose-900'
-                                    : 'border-slate-300 bg-white text-slate-800'
-                                }`}
+                              <td className="px-1 py-1 text-center font-bold whitespace-nowrap">{p.rowNum}</td>
+                              <td
+                                className="px-1 py-1 font-bold max-w-[125px] truncate"
+                                title={p.isValid ? 'SIAP' : p.errorMsg}
                               >
-                                <option value="">{p.numTunai > 0 ? '-- WAJIB --' : '-'}</option>
-                                <option value="LUNAS">LUNAS</option>
-                                <option value="TAGIHAN">TAGIHAN</option>
-                                <option value="TRANSFER">TRANSFER</option>
-                              </select>
-                            </td>
-                            <td className="px-1 py-1 whitespace-nowrap">
-                              <input
-                                type="text"
-                                value={p.ket}
-                                onChange={(e) =>
-                                  setKirimOverrides((prev) => ({
-                                    ...prev,
-                                    [p.rowNum - 1]: {
-                                      ...prev[p.rowNum - 1],
-                                      ket: e.target.value,
-                                    },
-                                  }))
-                                }
-                                placeholder="Ket..."
-                                className="w-20 px-1 py-0.5 border border-slate-300 rounded bg-white text-[10px] text-slate-800 focus:outline-none focus:border-sky-600"
-                              />
-                            </td>
-                          </tr>
-                        ))}
+                                {p.isValid ? (
+                                  <span className="text-emerald-700">✅ SIAP</span>
+                                ) : (
+                                  <span className="text-rose-700">❌ {p.errorMsg}</span>
+                                )}
+                              </td>
+                              <td className="px-1 py-1 whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.tglBrg}
+                                  onChange={(e) => updateRow({ tglBrg: e.target.value })}
+                                  className="w-16 px-1 py-0.5 border border-slate-300 rounded bg-white text-[10px]"
+                                />
+                              </td>
+                              <td className="px-1 py-1 whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.resi}
+                                  onChange={(e) => updateRow({ resi: e.target.value })}
+                                  className="w-28 px-1 py-0.5 border border-slate-300 rounded bg-white font-bold text-blue-900 text-[10px] uppercase"
+                                />
+                              </td>
+                              <td className="px-1 py-1 whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.pengirim}
+                                  onChange={(e) => updateRow({ pengirim: e.target.value })}
+                                  className="w-24 px-1 py-0.5 border border-slate-300 rounded bg-white text-[10px] uppercase"
+                                />
+                              </td>
+                              <td className="px-1 py-1 whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.penerima}
+                                  onChange={(e) => updateRow({ penerima: e.target.value })}
+                                  className="w-24 px-1 py-0.5 border border-slate-300 rounded bg-white text-[10px] uppercase"
+                                />
+                              </td>
+                              <td className="px-1 py-1 text-center whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.tujuan}
+                                  onChange={(e) => updateRow({ tujuan: e.target.value })}
+                                  className="w-14 px-1 py-0.5 text-center border border-slate-300 rounded bg-white text-[10px] uppercase font-semibold"
+                                />
+                              </td>
+                              <td className="px-1 py-1 text-center whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.partai}
+                                  onChange={(e) => updateRow({ partai: e.target.value })}
+                                  className="w-10 px-1 py-0.5 text-center border border-slate-300 rounded bg-white text-[10px]"
+                                />
+                              </td>
+                              <td className="px-1 py-1 text-right whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.kg}
+                                  onChange={(e) => updateRow({ kg: e.target.value })}
+                                  className="w-12 px-1 py-0.5 text-right border border-slate-300 rounded bg-white text-[10px]"
+                                />
+                              </td>
+                              <td className="px-1 py-1 text-right whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.m3}
+                                  onChange={(e) => updateRow({ m3: e.target.value })}
+                                  className="w-12 px-1 py-0.5 text-right border border-slate-300 rounded bg-white text-[10px]"
+                                />
+                              </td>
+                              <td className="px-1 py-1 text-right whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.tunai}
+                                  onChange={(e) => updateRow({ tunai: e.target.value })}
+                                  className="w-16 px-1 py-0.5 text-right border border-slate-300 rounded bg-white font-semibold text-[10px]"
+                                />
+                              </td>
+                              <td className="px-1 py-1 text-right whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.tujuanNom}
+                                  onChange={(e) => updateRow({ tujuanNom: e.target.value })}
+                                  className="w-16 px-1 py-0.5 text-right border border-slate-300 rounded bg-white text-[10px]"
+                                />
+                              </td>
+                              <td className="px-1 py-1 text-right whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.va}
+                                  onChange={(e) => updateRow({ va: e.target.value })}
+                                  className="w-16 px-1 py-0.5 text-right border border-slate-300 rounded bg-white text-[10px]"
+                                />
+                              </td>
+                              <td className="px-1 py-1 text-center whitespace-nowrap">
+                                <select
+                                  value={p.bayar}
+                                  onChange={(e) => updateRow({ bayar: e.target.value })}
+                                  className={`px-0.5 py-0.5 border rounded text-[10px] font-bold focus:outline-none ${
+                                    p.numTunai > 0 && !p.bayar
+                                      ? 'border-rose-500 bg-rose-100 text-rose-900'
+                                      : 'border-slate-300 bg-white text-slate-800'
+                                  }`}
+                                >
+                                  <option value="">{p.numTunai > 0 ? '-- WAJIB --' : '-'}</option>
+                                  <option value="LUNAS">LUNAS</option>
+                                  <option value="TAGIHAN">TAGIHAN</option>
+                                  <option value="TRANSFER">TRANSFER</option>
+                                </select>
+                              </td>
+                              <td className="px-1 py-1 whitespace-nowrap">
+                                <input
+                                  type="text"
+                                  value={p.ket}
+                                  onChange={(e) => updateRow({ ket: e.target.value })}
+                                  placeholder="Ket..."
+                                  className="w-20 px-1 py-0.5 border border-slate-300 rounded bg-white text-[10px] text-slate-800 focus:outline-none focus:border-sky-600"
+                                />
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

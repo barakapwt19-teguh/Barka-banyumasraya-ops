@@ -42,7 +42,17 @@ export default function DistribusiTab({
   const [openPasteDist, setOpenPasteDist] = useState(false);
   const [rawPasteDist, setRawPasteDist] = useState('');
   const [distOverrides, setDistOverrides] = useState<
-    Record<number, { lainLain?: string; ketDist?: string }>
+    Record<
+      number,
+      {
+        penerimaAktual?: string;
+        leadTimeSheet?: string;
+        tujuanNom?: string;
+        bayar?: string;
+        lainLain?: string;
+        ketDist?: string;
+      }
+    >
   >({});
   const [distSopir, setDistSopir] = useState('');
   const [distKenek, setDistKenek] = useState('');
@@ -151,14 +161,20 @@ export default function DistribusiTab({
         const koli = c[5] || '0';
         const muat = c[6] || '';
         const tunai = c[7] || '0';
-        const tujuanNom = c[8] || '0';
+        const tujuanNom = ov.tujuanNom !== undefined ? ov.tujuanNom : c[8] || '0';
         const va = c[9] || '0';
         // Hapus fallback `|| penerima` agar wajib terisi di hasil paste
-        const penerimaAktual = (c[10] || '').toUpperCase();
-        const leadTimeSheet = (c[11] || '').trim();
+        const penerimaAktual = (
+          ov.penerimaAktual !== undefined ? ov.penerimaAktual : c[10] || ''
+        ).toUpperCase();
+        const leadTimeSheet = (
+          ov.leadTimeSheet !== undefined ? ov.leadTimeSheet : c[11] || ''
+        ).trim();
         const area = (c[12] || tujuan).toUpperCase();
         // Hapus auto-fill 'LUNAS' agar kolom Bayar wajib diisi
-        const bayar = (c[13] || '').toUpperCase();
+        const bayar = (
+          ov.bayar !== undefined ? ov.bayar : c[13] || ''
+        ).toUpperCase();
         const lainLain = ov.lainLain !== undefined ? ov.lainLain : c[14] || '0';
         const ketDist = ov.ketDist !== undefined ? ov.ketDist : c[15] || '';
 
@@ -466,9 +482,9 @@ export default function DistribusiTab({
 
           {/* PRATINJAU VALIDASI DISTRIBUSI */}
           {parsedDist.length > 0 && (
-            <div className="overflow-auto max-h-44 border border-slate-200 rounded-lg">
+            <div className="overflow-auto max-h-56 border border-slate-200 rounded-lg">
               <table className="w-full border-collapse whitespace-nowrap text-[11px]">
-                <thead className="bg-slate-800 text-white sticky top-0">
+                <thead className="bg-slate-800 text-white sticky top-0 z-10">
                   <tr>
                     <th className="p-1.5 text-center">Brs</th>
                     <th className="p-1.5 text-left">Status Validasi</th>
@@ -477,7 +493,8 @@ export default function DistribusiTab({
                     <th className="p-1.5 text-left">No. Resi</th>
                     <th className="p-1.5 text-left">Penerima Resi</th>
                     <th className="p-1.5 text-center">Koli</th>
-                    <th className="p-1.5 text-left">Penerima Aktual</th>
+                    <th className="p-1.5 text-left">Penerima Aktual *</th>
+                    <th className="p-1.5 text-center">LT (Hr) *</th>
                     <th className="p-1.5 text-right">Tujuan COD</th>
                     <th className="p-1.5 text-center">Metode Bayar</th>
                     <th className="p-1.5 text-right">Lain2</th>
@@ -485,71 +502,131 @@ export default function DistribusiTab({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {parsedDist.map((p) => (
-                    <tr
-                      key={p.rowNum}
-                      className={p.isValid ? 'bg-white' : 'bg-rose-50 text-rose-900'}
-                    >
-                      <td className="p-1 text-center font-bold">{p.rowNum}</td>
-                      <td className="p-1 font-bold">
-                        {p.isValid ? (
-                          <span className="text-emerald-700">✅ SIAP</span>
-                        ) : (
-                          <span className="text-rose-700">❌ {p.errorMsg}</span>
-                        )}
-                      </td>
-                      <td className="p-1">{p.tglMasuk || '(Manual)'}</td>
-                      <td className="p-1">{p.tanggal || '-'}</td>
-                      <td className="p-1 font-bold">{p.resi || '-'}</td>
-                      <td className="p-1 max-w-[140px] truncate" title={p.penerima || '-'}>
-                        {p.penerima || '-'}
-                      </td>
-                      <td className="p-1 text-center font-bold">{p.koli || '0'}</td>
-                      <td className="p-1">{p.penerimaAktual || '-'}</td>
-                      <td className="p-1 text-right">{p.tujuanNom}</td>
-                      <td className="p-1 text-center font-extrabold">{p.bayar || '-'}</td>
-                      <td className="p-1 text-right">
-                        <input
-                          type="text"
-                          value={p.lainLain}
-                          onChange={(e) =>
-                            setDistOverrides((prev) => ({
-                              ...prev,
-                              [p.rowNum - 1]: {
-                                ...prev[p.rowNum - 1],
-                                lainLain: e.target.value,
-                              },
-                            }))
-                          }
-                          placeholder="0"
-                          className={`w-20 px-1.5 py-0.5 text-right border border-slate-300 rounded font-semibold focus:outline-none focus:border-sky-600 ${
-                            parseNum(p.lainLain) < 0
-                              ? 'text-rose-600 bg-rose-50/60'
-                              : parseNum(p.lainLain) > 0
-                              ? 'text-emerald-700 bg-emerald-50/60'
-                              : 'bg-white'
-                          }`}
-                        />
-                      </td>
-                      <td className="p-1">
-                        <input
-                          type="text"
-                          value={p.ketDist}
-                          onChange={(e) =>
-                            setDistOverrides((prev) => ({
-                              ...prev,
-                              [p.rowNum - 1]: {
-                                ...prev[p.rowNum - 1],
-                                ketDist: e.target.value,
-                              },
-                            }))
-                          }
-                          placeholder="Ket / parkir / tip..."
-                          className="w-36 px-1.5 py-0.5 border border-slate-300 rounded bg-white text-slate-800 focus:outline-none focus:border-sky-600"
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                  {parsedDist.map((p) => {
+                    const updateRow = (patch: Partial<(typeof distOverrides)[number]>) =>
+                      setDistOverrides((prev) => ({
+                        ...prev,
+                        [p.rowNum - 1]: { ...prev[p.rowNum - 1], ...patch },
+                      }));
+
+                    const codVal = parseNum(p.tujuanNom);
+                    const bayarInvalid =
+                      codVal > 0 && !['LUNAS', 'TAGIHAN', 'TRANSFER'].includes(p.bayar);
+
+                    return (
+                      <tr
+                        key={p.rowNum}
+                        className={p.isValid ? 'bg-white' : 'bg-rose-50 text-rose-900'}
+                      >
+                        <td className="p-1 text-center font-bold">{p.rowNum}</td>
+                        <td className="p-1 font-bold">
+                          {p.isValid ? (
+                            <span className="text-emerald-700">✅ SIAP</span>
+                          ) : (
+                            <span className="text-rose-700">❌ {p.errorMsg}</span>
+                          )}
+                        </td>
+                        <td className="p-1">{p.tglMasuk || '(Manual)'}</td>
+                        <td className="p-1">{p.tanggal || '-'}</td>
+                        <td className="p-1 font-bold">{p.resi || '-'}</td>
+                        <td className="p-1 max-w-[140px] truncate" title={p.penerima || '-'}>
+                          {p.penerima || '-'}
+                        </td>
+                        <td className="p-1 text-center font-bold">{p.koli || '0'}</td>
+
+                        {/* Penerima Aktual (Editable) */}
+                        <td className="p-1">
+                          <input
+                            type="text"
+                            value={p.penerimaAktual}
+                            onChange={(e) => updateRow({ penerimaAktual: e.target.value })}
+                            placeholder="Wajib diisi"
+                            className={`w-32 px-1.5 py-0.5 border rounded uppercase text-[11px] focus:outline-none focus:border-sky-600 ${
+                              !p.penerimaAktual || p.penerimaAktual === '-'
+                                ? 'border-rose-400 bg-rose-50'
+                                : 'border-slate-300 bg-white'
+                            }`}
+                          />
+                        </td>
+
+                        {/* Lead Time (Editable) */}
+                        <td className="p-1 text-center">
+                          <input
+                            type="number"
+                            min={0}
+                            value={p.leadTimeSheet}
+                            onChange={(e) => updateRow({ leadTimeSheet: e.target.value })}
+                            placeholder="0"
+                            className={`w-14 px-1 py-0.5 text-center border rounded text-[11px] focus:outline-none focus:border-sky-600 ${
+                              p.leadTimeSheet === '' || isNaN(Number(p.leadTimeSheet))
+                                ? 'border-rose-400 bg-rose-50'
+                                : 'border-slate-300 bg-white'
+                            }`}
+                          />
+                        </td>
+
+                        {/* Tujuan COD (Editable) */}
+                        <td className="p-1 text-right">
+                          <input
+                            type="text"
+                            value={p.tujuanNom}
+                            onChange={(e) => updateRow({ tujuanNom: e.target.value })}
+                            className="w-24 px-1.5 py-0.5 text-right border border-slate-300 rounded bg-white font-semibold focus:outline-none focus:border-sky-600"
+                          />
+                        </td>
+
+                        {/* Metode Bayar (Dropdown) */}
+                        <td className="p-1 text-center">
+                          <select
+                            value={
+                              ['LUNAS', 'TAGIHAN', 'TRANSFER'].includes(p.bayar)
+                                ? p.bayar
+                                : ''
+                            }
+                            onChange={(e) => updateRow({ bayar: e.target.value })}
+                            className={`px-1.5 py-0.5 border rounded font-bold text-[11px] focus:outline-none focus:border-sky-600 ${
+                              bayarInvalid
+                                ? 'border-rose-500 bg-rose-100 text-rose-800'
+                                : 'border-slate-300 bg-white text-slate-800'
+                            }`}
+                          >
+                            <option value="">{codVal > 0 ? 'Pilih...' : '-'}</option>
+                            <option value="LUNAS">LUNAS</option>
+                            <option value="TAGIHAN">TAGIHAN</option>
+                            <option value="TRANSFER">TRANSFER</option>
+                          </select>
+                        </td>
+
+                        {/* Lain2 (Editable) */}
+                        <td className="p-1 text-right">
+                          <input
+                            type="text"
+                            value={p.lainLain}
+                            onChange={(e) => updateRow({ lainLain: e.target.value })}
+                            placeholder="0"
+                            className={`w-20 px-1.5 py-0.5 text-right border border-slate-300 rounded font-semibold focus:outline-none focus:border-sky-600 ${
+                              parseNum(p.lainLain) < 0
+                                ? 'text-rose-600 bg-rose-50/60'
+                                : parseNum(p.lainLain) > 0
+                                ? 'text-emerald-700 bg-emerald-50/60'
+                                : 'bg-white'
+                            }`}
+                          />
+                        </td>
+
+                        {/* Keterangan (Editable) */}
+                        <td className="p-1">
+                          <input
+                            type="text"
+                            value={p.ketDist}
+                            onChange={(e) => updateRow({ ketDist: e.target.value })}
+                            placeholder="Ket / parkir / tip..."
+                            className="w-36 px-1.5 py-0.5 border border-slate-300 rounded bg-white text-slate-800 focus:outline-none focus:border-sky-600"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

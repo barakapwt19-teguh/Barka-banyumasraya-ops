@@ -821,7 +821,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
               fmtRp={fmtRp}
               onOpenLunas={(t) => {
                 setModalLunasItem(t);
-                setLunasNominal(String(t.nominalTagihan));
+                setLunasNominal(String(t.nominalTagihanDefault ?? t.sisaTagihan ?? t.nominalTagihan));
                 setLunasMetode('TRANSFER');
                 setLunasKet('');
               }}
