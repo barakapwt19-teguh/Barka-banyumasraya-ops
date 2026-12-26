@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, resolveAllowedCabang } from '@/lib/auth';
 import { formatDateID, normalizeDateISO, parseNum } from '@/lib/business-rules';
+import { logAudit, getClientIp } from '@/lib/audit';
 
 function addMonthsISO(baseIso: string, monthsToAdd: number): string {
   const clean = /^\d{4}-\d{2}-\d{2}$/.test(baseIso)
@@ -267,6 +268,16 @@ export async function POST(req: Request) {
 
       await db.batch(stmts, 'write');
 
+      await logAudit({
+        user: session,
+        modul: 'ARMADA',
+        aksi: 'TAMBAH',
+        targetId: nopol,
+        ringkasan: `Perawatan ${nopol} (${targetCab}) • ${kategori}: ${uraian} Rp ${nominal.toLocaleString('id-ID')} [${sumberDana}]`,
+        dataBaru: { cabang: targetCab, nopol, tanggal, kategori, uraian, bengkel, odometer, nominal, sumberDana },
+        ipAddress: getClientIp(req),
+      });
+
       return NextResponse.json({
         ok: true,
         message: `Perawatan ${nopol} tersimpan${
@@ -280,6 +291,19 @@ export async function POST(req: Request) {
     }
 
     // MODE DEFAULT: SIMPAN / EDIT UNIT ARMADA
+    const jenisKendaraan = String(body.jenisKendaraan || '').trim().toUpperCase();
+    const tglKir = normalizeDateISO(body.tglKir);
+    const tglPajak = normalizeDateISO(body.tglPajak);
+    const tglStnk = normalizeDateISO(body.tglStnk);
+    const keterangan = String(body.keterangan || '').trim();
+
+    const oldRes = await db.execute({
+      sql: `SELECT cabang, nopol, jenis_kendaraan, tgl_kir, tgl_pajak, tgl_stnk, keterangan
+            FROM armada WHERE nopol = ? LIMIT 1`,
+      args: [nopol],
+    });
+    const oldRow = oldRes.rows[0] || null;
+
     await db.execute({
       sql: `INSERT INTO armada (cabang, nopol, jenis_kendaraan, tgl_kir, tgl_pajak, tgl_stnk, keterangan)
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -290,15 +314,28 @@ export async function POST(req: Request) {
               tgl_pajak = excluded.tgl_pajak,
               tgl_stnk = excluded.tgl_stnk,
               keterangan = excluded.keterangan`,
-      args: [
-        targetCab,
-        nopol,
-        String(body.jenisKendaraan || '').trim().toUpperCase(),
-        normalizeDateISO(body.tglKir),
-        normalizeDateISO(body.tglPajak),
-        normalizeDateISO(body.tglStnk),
-        String(body.keterangan || '').trim(),
-      ],
+      args: [targetCab, nopol, jenisKendaraan, tglKir, tglPajak, tglStnk, keterangan],
+    });
+
+    await logAudit({
+      user: session,
+      modul: 'ARMADA',
+      aksi: oldRow ? 'EDIT' : 'TAMBAH',
+      targetId: nopol,
+      ringkasan: `${oldRow ? 'Edit' : 'Tambah'} unit armada ${nopol} (${targetCab})`,
+      dataLama: oldRow
+        ? {
+            cabang: oldRow.cabang,
+            nopol: oldRow.nopol,
+            jenisKendaraan: oldRow.jenis_kendaraan,
+            tglKir: oldRow.tgl_kir,
+            tglPajak: oldRow.tgl_pajak,
+            tglStnk: oldRow.tgl_stnk,
+            keterangan: oldRow.keterangan,
+          }
+        : null,
+      dataBaru: { cabang: targetCab, nopol, jenisKendaraan, tglKir, tglPajak, tglStnk, keterangan },
+      ipAddress: getClientIp(req),
     });
 
     return NextResponse.json({ ok: true, message: `Data armada ${nopol} tersimpan.` });
@@ -324,7 +361,8 @@ export async function DELETE(req: Request) {
     if (mode === 'maintenance') {
       await ensureMaintenanceTable();
       const rowRes = await db.execute({
-        sql: `SELECT external_ref, sumber_dana FROM armada_maintenance WHERE id = ?`,
+        sql: `SELECT cabang, nopol, tanggal, kategori, uraian, nominal, external_ref, sumber_dana
+              FROM armada_maintenance WHERE id = ?`,
         args: [id],
       });
       const row = rowRes.rows[0];
@@ -343,11 +381,58 @@ export async function DELETE(req: Request) {
       }
 
       await db.batch(stmts, 'write');
+
+      await logAudit({
+        user: session,
+        modul: 'ARMADA',
+        aksi: 'HAPUS',
+        targetId: String(row.nopol || id),
+        ringkasan: `Hapus perawatan ${String(row.nopol)} (${String(row.cabang)}) • ${String(row.kategori)}: ${String(row.uraian)} Rp ${Number(row.nominal || 0).toLocaleString('id-ID')}`,
+        dataLama: {
+          cabang: row.cabang,
+          nopol: row.nopol,
+          tanggal: row.tanggal,
+          kategori: row.kategori,
+          uraian: row.uraian,
+          nominal: Number(row.nominal || 0),
+          sumberDana: sumber,
+        },
+        ipAddress: getClientIp(req),
+      });
+
       return NextResponse.json({ ok: true, message: 'Histori perawatan & mutasi kas terkait telah dihapus.' });
     }
 
     // MODE DEFAULT: HAPUS UNIT ARMADA
+    const oldRes = await db.execute({
+      sql: `SELECT cabang, nopol, jenis_kendaraan, tgl_kir, tgl_pajak, tgl_stnk, keterangan
+            FROM armada WHERE id = ? LIMIT 1`,
+      args: [id],
+    });
+    const oldRow = oldRes.rows[0] || null;
+
     await db.execute({ sql: `DELETE FROM armada WHERE id = ?`, args: [id] });
+
+    if (oldRow) {
+      await logAudit({
+        user: session,
+        modul: 'ARMADA',
+        aksi: 'HAPUS',
+        targetId: String(oldRow.nopol || id),
+        ringkasan: `Hapus unit armada ${String(oldRow.nopol)} (${String(oldRow.cabang)})`,
+        dataLama: {
+          cabang: oldRow.cabang,
+          nopol: oldRow.nopol,
+          jenisKendaraan: oldRow.jenis_kendaraan,
+          tglKir: oldRow.tgl_kir,
+          tglPajak: oldRow.tgl_pajak,
+          tglStnk: oldRow.tgl_stnk,
+          keterangan: oldRow.keterangan,
+        },
+        ipAddress: getClientIp(req),
+      });
+    }
+
     return NextResponse.json({ ok: true, message: 'Data armada dihapus.' });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Gagal menghapus data';

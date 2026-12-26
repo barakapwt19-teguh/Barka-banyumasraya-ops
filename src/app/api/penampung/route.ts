@@ -9,6 +9,7 @@ import {
   normalizeDateISO,
   parseNum,
 } from '@/lib/business-rules';
+import { logAudit, getClientIp } from '@/lib/audit';
 
 async function ensurePenampungTable() {
   await db.execute(`
@@ -343,11 +344,21 @@ export async function POST(req: Request) {
 
     const nowWib = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
 
-    await db.execute({
+    const insertRes = await db.execute({
       sql: `INSERT INTO kas_penampung
             (tanggal, cabang_terkait, jenis, kategori, uraian, nominal, admin, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [tanggal, cabangTerkait, jenis, kategori, uraian, nominal, session.nama, nowWib],
+    });
+
+    await logAudit({
+      user: session,
+      modul: 'PENAMPUNG',
+      aksi: 'TAMBAH',
+      targetId: insertRes.lastInsertRowid ? String(insertRes.lastInsertRowid) : null,
+      ringkasan: `${kategori} (${cabangTerkait}) — ${uraian} Rp ${nominal.toLocaleString('id-ID')}`,
+      dataBaru: { tanggal, cabangTerkait, jenis, kategori, uraian, nominal },
+      ipAddress: getClientIp(req),
     });
 
     return NextResponse.json({
@@ -374,7 +385,34 @@ export async function DELETE(req: Request) {
     const id = Number(searchParams.get('id') || 0);
     if (!id) return NextResponse.json({ ok: false, error: 'ID tidak valid.' }, { status: 400 });
 
+    const existingRes = await db.execute({
+      sql: `SELECT id, tanggal, cabang_terkait, jenis, kategori, uraian, nominal, admin
+            FROM kas_penampung WHERE id = ? LIMIT 1`,
+      args: [id],
+    });
+    const oldRow = existingRes.rows[0] || null;
+
     await db.execute({ sql: 'DELETE FROM kas_penampung WHERE id = ?', args: [id] });
+
+    if (oldRow) {
+      await logAudit({
+        user: session,
+        modul: 'PENAMPUNG',
+        aksi: 'HAPUS',
+        targetId: String(id),
+        ringkasan: `Hapus ${String(oldRow.kategori)} (${String(oldRow.cabang_terkait)}) — ${String(oldRow.uraian)} Rp ${Number(oldRow.nominal || 0).toLocaleString('id-ID')}`,
+        dataLama: {
+          tanggal: oldRow.tanggal,
+          cabangTerkait: oldRow.cabang_terkait,
+          jenis: oldRow.jenis,
+          kategori: oldRow.kategori,
+          uraian: oldRow.uraian,
+          nominal: Number(oldRow.nominal || 0),
+        },
+        ipAddress: getClientIp(req),
+      });
+    }
+
     return NextResponse.json({ ok: true, message: 'Mutasi Kas Penampung dihapus.' });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Gagal menghapus mutasi penampung';

@@ -152,6 +152,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   const [newUserCabang, setNewUserCabang] = useState('PURWOKERTO');
   const [newUserPass, setNewUserPass] = useState('Baraka2026');
   const [myNewPass, setMyNewPass] = useState('');
+  const [newEmail, setNewEmail] = useState('');
   
   // ================= LOADERS =================
   const loadUsers = useCallback(async () => {
@@ -516,6 +517,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
         action: 'ADD_USER',
         username: newUsername,
         nama: newNama,
+        email: newEmail, // <-- tambahkan ini
         role: newRole,
         cabang: newUserCabang,
         password: newUserPass,
@@ -526,6 +528,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
       notify(data.message);
       setNewUsername('');
       setNewNama('');
+      setNewEmail(''); // <-- tambahkan ini
       loadUsers();
     } else {
       notify(data.error || 'Gagal menambah user', 'err');
@@ -902,6 +905,8 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
               setNewUserCabang={setNewUserCabang}
               newUserPass={newUserPass}
               setNewUserPass={setNewUserPass}
+              newEmail={newEmail}
+              setNewEmail={setNewEmail}
             />
           )}
         </main>

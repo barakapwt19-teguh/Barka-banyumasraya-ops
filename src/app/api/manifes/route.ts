@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, CABANG_LIST } from '@/lib/db';
 import { getSession, resolveAllowedCabang } from '@/lib/auth';
 import { formatDateID, hitungLeadTimeHari, normalizeDateISO, parseNum } from '@/lib/business-rules';
+import { logAudit, getClientIp } from '@/lib/audit';
 
 export async function GET(req: Request) {
   const session = await getSession();
@@ -114,6 +115,29 @@ export async function POST(req: Request) {
     const batchRes = await db.batch(stmts, 'write');
     const inserted = batchRes.reduce((acc, r) => acc + (r.rowsAffected || 0), 0);
 
+    const sampleResis = items
+      .slice(0, 5)
+      .map((it: any) => String(it.resi || '').trim().toUpperCase())
+      .filter(Boolean);
+
+    await logAudit({
+      user: session,
+      modul: 'TERIMA',
+      aksi: 'TAMBAH',
+      targetId: `${defaultCab}:${inserted}resi`,
+      ringkasan: `Input ${inserted} resi barang terima (${defaultCab})${
+        sampleResis.length ? ` — ${sampleResis.join(', ')}${items.length > 5 ? ', ...' : ''}` : ''
+      }`,
+      dataBaru: { cabang: defaultCab, jumlahResi: inserted, sampleResis },
+      ipAddress: getClientIp(req),
+    });
+
+    return NextResponse.json({
+      ok: true,
+      inserted,
+      message: `${inserted} resi barang terima berhasil disimpan.`,
+    });
+
     return NextResponse.json({
       ok: true,
       inserted,
@@ -137,6 +161,13 @@ export async function PUT(req: Request) {
     const pengirim = String(body.pengirim || '').trim().toUpperCase();
     const penerima = String(body.penerima || '').trim().toUpperCase();
     const tuj = String(body.tuj || '').trim().toUpperCase();
+    const coly = parseNum(body.coly);
+    const kg = parseNum(body.kg);
+    const m3 = parseNum(body.m3);
+    const tunai = parseNum(body.tunai);
+    const tujuan = parseNum(body.tujuan);
+    const va = parseNum(body.va);
+    const ket = String(body.ket || '').trim();
 
     if (!id || !resi || !tglMasuk || !pengirim || !penerima) {
       return NextResponse.json(
@@ -145,26 +176,45 @@ export async function PUT(req: Request) {
       );
     }
 
+    const oldRes = await db.execute({
+      sql: `SELECT cabang, tgl_masuk, no_resi, pengirim, penerima, tujuan_area, coly, kg, m3, tunai, tujuan_nom, va, keterangan
+            FROM manifes_terima WHERE id = ? LIMIT 1`,
+      args: [id],
+    });
+    const oldRow = oldRes.rows[0] || null;
+
     await db.execute({
       sql: `UPDATE manifes_terima
             SET tgl_masuk = ?, no_resi = ?, pengirim = ?, penerima = ?, tujuan_area = ?,
                 coly = ?, kg = ?, m3 = ?, tunai = ?, tujuan_nom = ?, va = ?, keterangan = ?
             WHERE id = ?`,
-      args: [
-        tglMasuk,
-        resi,
-        pengirim,
-        penerima,
-        tuj,
-        parseNum(body.coly),
-        parseNum(body.kg),
-        parseNum(body.m3),
-        parseNum(body.tunai),
-        parseNum(body.tujuan),
-        parseNum(body.va),
-        String(body.ket || '').trim(),
-        id,
-      ],
+      args: [tglMasuk, resi, pengirim, penerima, tuj, coly, kg, m3, tunai, tujuan, va, ket, id],
+    });
+
+    await logAudit({
+      user: session,
+      modul: 'TERIMA',
+      aksi: 'EDIT',
+      targetId: resi,
+      ringkasan: `Edit resi ${resi} (${String(oldRow?.cabang || session.cabang)})`,
+      dataLama: oldRow
+        ? {
+            tglMasuk: oldRow.tgl_masuk,
+            resi: oldRow.no_resi,
+            pengirim: oldRow.pengirim,
+            penerima: oldRow.penerima,
+            tuj: oldRow.tujuan_area,
+            coly: Number(oldRow.coly || 0),
+            kg: Number(oldRow.kg || 0),
+            m3: Number(oldRow.m3 || 0),
+            tunai: Number(oldRow.tunai || 0),
+            tujuan: Number(oldRow.tujuan_nom || 0),
+            va: Number(oldRow.va || 0),
+            ket: oldRow.keterangan,
+          }
+        : null,
+      dataBaru: { tglMasuk, resi, pengirim, penerima, tuj, coly, kg, m3, tunai, tujuan, va, ket },
+      ipAddress: getClientIp(req),
     });
 
     return NextResponse.json({ ok: true, message: `Data resi ${resi} berhasil diperbarui.` });

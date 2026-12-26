@@ -9,6 +9,7 @@ import {
   normalizeDateISO,
   parseNum,
 } from '@/lib/business-rules';
+import { logAudit, getClientIp } from '@/lib/audit';
 
 async function ensureDistIndexes() {
   try {
@@ -497,6 +498,38 @@ export async function POST(req: Request) {
       .reduce((acc, r) => acc + (r.rowsAffected || 0), 0);
     const skipped = items.length - inserted;
 
+    await logAudit({
+      user: session,
+      modul: 'KIRIM',
+      aksi: 'TAMBAH',
+      targetId: noSurat,
+      ringkasan: `Distribusi ${noSurat} (${targetCab}) • Sopir: ${sopir} • ${inserted} resi${
+        loscheckItems.length > 0 ? ` (${loscheckItems.length} loscheck)` : ''
+      }${skipped > 0 ? `, ${skipped} dobel dilewati` : ''}`,
+      dataBaru: {
+        noSurat,
+        cabang: targetCab,
+        sopir,
+        kenek,
+        bbmTrip,
+        lbTrip,
+        inserted,
+        loscheck: loscheckItems.length,
+        skipped,
+      },
+      ipAddress: getClientIp(req),
+    });
+
+    return NextResponse.json({
+      ok: true,
+      noSurat,
+      inserted,
+      skipped,
+      message: `Surat ${noSurat}: ${inserted} resi tersimpan${
+        loscheckItems.length > 0 ? ` (${loscheckItems.length} loscheck dilengkapi)` : ''
+      }${skipped > 0 ? `, ${skipped} resi dobel dilewati` : ''}.`,
+    });
+
     return NextResponse.json({
       ok: true,
       noSurat,
@@ -524,6 +557,11 @@ export async function PUT(req: Request) {
     const sopir = String(body.sopir || '').trim().toUpperCase();
     const penerimaAktual = String(body.penerimaAktual || '').trim().toUpperCase();
     const bayar = String(body.bayar || '').trim().toUpperCase();
+    const tujuanNominal = parseNum(body.tujuanNominal);
+    const bbm = parseNum(body.bbm);
+    const lb = parseNum(body.lb);
+    const lainLain = parseNum(body.lainLain);
+    const ketDist = String(body.ketDist || '').trim();
 
     if (!id || !tanggal || !resi || !sopir || !penerimaAktual) {
       return NextResponse.json(
@@ -539,6 +577,13 @@ export async function PUT(req: Request) {
       );
     }
 
+    const oldRes = await db.execute({
+      sql: `SELECT cabang, no_surat, tanggal, no_resi, sopir, penerima_aktual, tujuan_nom, bayar, bbm, lb, lain_lain, ket_dist
+            FROM distribusi WHERE id = ? LIMIT 1`,
+      args: [id],
+    });
+    const oldRow = oldRes.rows[0] || null;
+
     await db.execute({
       sql: `UPDATE distribusi
             SET tanggal = ?, no_resi = ?, sopir = ?, penerima_aktual = ?,
@@ -549,14 +594,50 @@ export async function PUT(req: Request) {
         resi,
         sopir,
         penerimaAktual,
-        parseNum(body.tujuanNominal),
+        tujuanNominal,
         bayar,
-        parseNum(body.bbm),
-        parseNum(body.lb),
-        parseNum(body.lainLain),
-        String(body.ketDist || '').trim(),
+        bbm,
+        lb,
+        lainLain,
+        ketDist,
         id,
       ],
+    });
+
+    await logAudit({
+      user: session,
+      modul: 'KIRIM',
+      aksi: 'EDIT',
+      targetId: resi,
+      ringkasan: `Edit distribusi ${resi} (${String(oldRow?.cabang || session.cabang)}) • ${bayar} Rp ${tujuanNominal.toLocaleString('id-ID')}`,
+      dataLama: oldRow
+        ? {
+            noSurat: oldRow.no_surat,
+            tanggal: oldRow.tanggal,
+            resi: oldRow.no_resi,
+            sopir: oldRow.sopir,
+            penerimaAktual: oldRow.penerima_aktual,
+            tujuanNominal: Number(oldRow.tujuan_nom || 0),
+            bayar: oldRow.bayar,
+            bbm: Number(oldRow.bbm || 0),
+            lb: Number(oldRow.lb || 0),
+            lainLain: Number(oldRow.lain_lain || 0),
+            ketDist: oldRow.ket_dist,
+          }
+        : null,
+      dataBaru: {
+        tanggal,
+        resi,
+        sopir,
+        penerimaAktual,
+        tujuanNominal,
+        bayar,
+        bbm,
+        lb,
+        lainLain,
+        ketDist,
+      },
+      ipAddress: getClientIp(req),
     });
 
     return NextResponse.json({

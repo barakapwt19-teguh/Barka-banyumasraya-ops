@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, resolveAllowedCabang } from '@/lib/auth';
 import { formatDateID, normalizeDateISO, parseNum } from '@/lib/business-rules';
+import { logAudit, getClientIp } from '@/lib/audit';
 
 async function getBarangKirimCols() {
   try {
@@ -196,6 +197,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: 'Resi, tanggal lunas, dan nominal wajib diisi.' }, { status: 400 });
     }
 
+    const oldRes = await db.execute({
+      sql: `SELECT cabang, no_resi, customer, nominal_tagihan, nominal_bayar, tgl_lunas, metode_bayar, keterangan
+            FROM pelunasan_tagihan WHERE no_resi = ? LIMIT 1`,
+      args: [resi],
+    });
+    const oldRow = oldRes.rows[0] || null;
+
     await db.execute({
       sql: `INSERT INTO pelunasan_tagihan (cabang, no_resi, customer, nominal_tagihan, nominal_bayar, tgl_lunas, metode_bayar, keterangan, admin)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -205,6 +213,32 @@ export async function POST(req: Request) {
               metode_bayar = excluded.metode_bayar,
               keterangan = excluded.keterangan`,
       args: [targetCab, resi, customer, nominalTagihan, nominalBayar, tglLunas, metodeBayar, keterangan, session.nama],
+    });
+
+    await logAudit({
+      user: session,
+      modul: 'TAGIHAN',
+      aksi: oldRow ? 'EDIT' : 'TAMBAH',
+      targetId: resi,
+      ringkasan: `${oldRow ? 'Koreksi' : 'Pelunasan'} [${sumber}] ${resi} (${targetCab}) • ${metodeBayar} Rp ${nominalBayar.toLocaleString('id-ID')}`,
+      dataLama: oldRow
+        ? {
+            tglLunas: oldRow.tgl_lunas,
+            nominalBayar: Number(oldRow.nominal_bayar || 0),
+            metodeBayar: oldRow.metode_bayar,
+            keterangan: oldRow.keterangan,
+          }
+        : null,
+      dataBaru: {
+        sumber,
+        customer,
+        nominalTagihan,
+        tglLunas,
+        nominalBayar,
+        metodeBayar,
+        keterangan,
+      },
+      ipAddress: getClientIp(req),
     });
 
     return NextResponse.json({

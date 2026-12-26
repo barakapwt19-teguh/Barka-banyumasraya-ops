@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
 import { COOKIE_NAME, createSessionToken, UserRole, UserSession } from '@/lib/auth';
+import { ensureAuditSchema, getClientIp, logAudit } from '@/lib/audit';
 
 const CAPTCHA_COOKIE = 'baraka_captcha';
 const VALID_ROLES: UserRole[] = ['PUSAT', 'ADMIN_CABANG', 'STAF_CABANG'];
@@ -31,8 +32,10 @@ export async function POST(req: Request) {
       );
     }
 
+    await ensureAuditSchema();
+
     const res = await db.execute({
-      sql: `SELECT id, username, password_hash, nama, role, cabang FROM users WHERE LOWER(username) = ? LIMIT 1`,
+      sql: `SELECT id, username, email, password_hash, nama, role, cabang FROM users WHERE LOWER(username) = ? LIMIT 1`,
       args: [uname],
     });
 
@@ -48,6 +51,7 @@ export async function POST(req: Request) {
 
     const rawRole = String(row.role || 'ADMIN_CABANG').trim().toUpperCase() as UserRole;
     const role: UserRole = VALID_ROLES.includes(rawRole) ? rawRole : 'ADMIN_CABANG';
+    const userEmail = row.email ? String(row.email).trim().toLowerCase() : null;
 
     const sessionPayload: UserSession = {
       id: Number(row.id),
@@ -58,6 +62,16 @@ export async function POST(req: Request) {
     };
 
     const token = await createSessionToken(sessionPayload);
+
+    await logAudit({
+      user: { ...sessionPayload, email: userEmail },
+      modul: 'USERS',
+      aksi: 'LOGIN',
+      targetId: String(sessionPayload.id),
+      ringkasan: `Login berhasil: ${sessionPayload.username} (${role} - ${sessionPayload.cabang})`,
+      ipAddress: getClientIp(req),
+    });
+
     const response = NextResponse.json({ ok: true, user: sessionPayload });
 
     // Hapus cookie CAPTCHA setelah berhasil login

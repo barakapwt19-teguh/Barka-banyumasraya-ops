@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { hitungFeeBarangKirim } from '@/lib/business-rules';
+import { logAudit, getClientIp } from '@/lib/audit';
 
 function parseNum(val: unknown): number {
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
@@ -378,11 +379,25 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const sampleResis = cleanRows.slice(0, 5).map((r) => String(r[3] || ''));
+
+    await logAudit({
+      user,
+      modul: 'KIRIM',
+      aksi: 'TAMBAH',
+      targetId: `${cabang}:${cleanRows.length}resi`,
+      ringkasan: `Input ${cleanRows.length} resi barang kirim (${cabang}) — ${sampleResis.join(', ')}${
+        cleanRows.length > 5 ? ', ...' : ''
+      }`,
+      dataBaru: { cabang, jumlahResi: cleanRows.length, sampleResis },
+      ipAddress: getClientIp(req),
+    });
+
     return NextResponse.json({
       ok: true,
       inserted: cleanRows.length,
       message: `Berhasil menyimpan ${cleanRows.length} resi Barang Kirim.`,
-    });
+    });   
   } catch (err: any) {
     console.error('POST /api/barang-kirim error:', err);
     return NextResponse.json({ ok: false, error: err?.message || 'Gagal menyimpan barang kirim' }, { status: 500 });
@@ -421,12 +436,63 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'Untuk bayar Tunai, kolom Bayar wajib LUNAS, TAGIHAN, atau TRANSFER.' }, { status: 400 });
     }
 
+    const oldRes = await db.execute({
+      sql: `SELECT cabang, ${cols.tglBrg} AS tgl_brg, ${cols.tglBrkt} AS tgl_brkt, ${cols.resi} AS resi,
+                   pengirim, penerima, tujuan, ${cols.coly} AS coly, kg, m3, tunai, tujuan_nom, va, bayar, ${cols.ket} AS ket
+            FROM barang_kirim WHERE id = ? LIMIT 1`,
+      args: [id],
+    });
+    const oldRow = oldRes.rows[0] || null;
+
     await db.execute({
       sql: `UPDATE barang_kirim
             SET ${cols.tglBrg} = ?, ${cols.tglBrkt} = ?, ${cols.resi} = ?, pengirim = ?, penerima = ?,
                 tujuan = ?, ${cols.coly} = ?, kg = ?, m3 = ?, tunai = ?, tujuan_nom = ?, va = ?, bayar = ?, ${cols.ket} = ?
             WHERE id = ?`,
       args: [tglBarang, tglBerangkat, resi, pengirim, penerima, tujuan, coly, kg, m3, tunai, tujuanNom, va, bayar, keterangan, id],
+    });
+
+    await logAudit({
+      user,
+      modul: 'KIRIM',
+      aksi: 'EDIT',
+      targetId: resi,
+      ringkasan: `Edit barang kirim ${resi} (${String(oldRow?.cabang || user.cabang)})`,
+      dataLama: oldRow
+        ? {
+            tglBarang: oldRow.tgl_brg,
+            tglBerangkat: oldRow.tgl_brkt,
+            resi: oldRow.resi,
+            pengirim: oldRow.pengirim,
+            penerima: oldRow.penerima,
+            tujuan: oldRow.tujuan,
+            coly: Number(oldRow.coly || 0),
+            kg: Number(oldRow.kg || 0),
+            m3: Number(oldRow.m3 || 0),
+            tunai: Number(oldRow.tunai || 0),
+            tujuanNom: Number(oldRow.tujuan_nom || 0),
+            va: Number(oldRow.va || 0),
+            bayar: oldRow.bayar,
+            keterangan: oldRow.ket,
+          }
+        : null,
+      dataBaru: {
+        tglBarang,
+        tglBerangkat,
+        resi,
+        pengirim,
+        penerima,
+        tujuan,
+        coly,
+        kg,
+        m3,
+        tunai,
+        tujuanNom,
+        va,
+        bayar,
+        keterangan,
+      },
+      ipAddress: getClientIp(req),
     });
 
     return NextResponse.json({ ok: true });

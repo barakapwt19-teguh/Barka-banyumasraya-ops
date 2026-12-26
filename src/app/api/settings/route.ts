@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
 import { getSession, isStrongPassword, PASSWORD_RULE_MSG, UserRole } from '@/lib/auth';
+import { ensureAuditSchema, getClientIp, logAudit } from '@/lib/audit';
 
 const VALID_ROLES: UserRole[] = ['PUSAT', 'ADMIN_CABANG', 'STAF_CABANG'];
 
@@ -9,11 +10,13 @@ export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
 
+  await ensureAuditSchema();
+
   // Pusat melihat semua user; Cabang hanya melihat user di cabangnya sendiri
   const sql =
     session.role === 'PUSAT'
-      ? `SELECT id, username, nama, role, cabang, created_at FROM users ORDER BY role DESC, cabang ASC, username ASC`
-      : `SELECT id, username, nama, role, cabang, created_at FROM users WHERE cabang = ? ORDER BY username ASC`;
+      ? `SELECT id, username, nama, email, role, cabang, created_at FROM users ORDER BY role DESC, cabang ASC, username ASC`
+      : `SELECT id, username, nama, email, role, cabang, created_at FROM users WHERE cabang = ? ORDER BY username ASC`;
 
   const res = await db.execute({
     sql,
@@ -24,6 +27,7 @@ export async function GET() {
     id: Number(r.id),
     username: String(r.username),
     nama: String(r.nama),
+    email: r.email ? String(r.email) : '',
     role: String(r.role),
     cabang: String(r.cabang),
     createdAt: String(r.created_at || ''),
@@ -35,6 +39,8 @@ export async function GET() {
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+
+  await ensureAuditSchema();
 
   try {
     const body = await req.json();
@@ -56,10 +62,28 @@ export async function POST(req: Request) {
         );
       }
 
+      const targetRes = await db.execute({
+        sql: `SELECT username, nama, cabang FROM users WHERE id = ? LIMIT 1`,
+        args: [targetId],
+      });
+      const targetRow = targetRes.rows[0] || null;
+
       const hash = await bcrypt.hash(newPassword, 10);
       await db.execute({
         sql: `UPDATE users SET password_hash = ? WHERE id = ?`,
         args: [hash, targetId],
+      });
+
+      const isSelf = targetId === session.id;
+      await logAudit({
+        user: session,
+        modul: 'USERS',
+        aksi: isSelf ? 'GANTI_PASSWORD' : 'RESET_PASSWORD',
+        targetId: String(targetId),
+        ringkasan: isSelf
+          ? `Ganti password akun sendiri (${session.username})`
+          : `Reset password akun ${String(targetRow?.username || targetId)} (${String(targetRow?.cabang || '-')})`,
+        ipAddress: getClientIp(req),
       });
 
       return NextResponse.json({ ok: true, message: 'Password berhasil diperbarui.' });
@@ -76,6 +100,7 @@ export async function POST(req: Request) {
 
       const username = String(body.username || '').trim().toLowerCase();
       const nama = String(body.nama || '').trim();
+      const email = String(body.email || '').trim().toLowerCase() || null;
       const rawRole = String(body.role || 'ADMIN_CABANG').trim().toUpperCase() as UserRole;
       const role: UserRole = VALID_ROLES.includes(rawRole) ? rawRole : 'ADMIN_CABANG';
       const cabang = role === 'PUSAT' ? 'ALL' : String(body.cabang || 'PURWOKERTO').trim().toUpperCase();
@@ -93,9 +118,19 @@ export async function POST(req: Request) {
       }
 
       const hash = await bcrypt.hash(password, 10);
-      await db.execute({
-        sql: `INSERT INTO users (username, password_hash, nama, role, cabang) VALUES (?, ?, ?, ?, ?)`,
-        args: [username, hash, nama, role, cabang],
+      const insertRes = await db.execute({
+        sql: `INSERT INTO users (username, password_hash, nama, email, role, cabang) VALUES (?, ?, ?, ?, ?, ?)`,
+        args: [username, hash, nama, email, role, cabang],
+      });
+
+      await logAudit({
+        user: session,
+        modul: 'USERS',
+        aksi: 'TAMBAH',
+        targetId: insertRes.lastInsertRowid ? String(insertRes.lastInsertRowid) : username,
+        ringkasan: `Tambah akun baru ${username} (${role} - ${cabang})`,
+        dataBaru: { username, nama, email, role, cabang },
+        ipAddress: getClientIp(req),
       });
 
       return NextResponse.json({
@@ -116,7 +151,33 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
+
+      const existingRes = await db.execute({
+        sql: `SELECT id, username, nama, email, role, cabang FROM users WHERE id = ? LIMIT 1`,
+        args: [targetId],
+      });
+      const oldRow = existingRes.rows[0] || null;
+
       await db.execute({ sql: `DELETE FROM users WHERE id = ?`, args: [targetId] });
+
+      if (oldRow) {
+        await logAudit({
+          user: session,
+          modul: 'USERS',
+          aksi: 'HAPUS',
+          targetId: String(targetId),
+          ringkasan: `Hapus akun ${String(oldRow.username)} (${String(oldRow.role)} - ${String(oldRow.cabang)})`,
+          dataLama: {
+            username: oldRow.username,
+            nama: oldRow.nama,
+            email: oldRow.email,
+            role: oldRow.role,
+            cabang: oldRow.cabang,
+          },
+          ipAddress: getClientIp(req),
+        });
+      }
+
       return NextResponse.json({ ok: true, message: 'Akun user berhasil dihapus.' });
     }
 

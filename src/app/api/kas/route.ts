@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getSession, resolveAllowedCabang } from '@/lib/auth';
 import { formatDateID, normalizeDateISO, parseNum } from '@/lib/business-rules';
+import { logAudit, getClientIp } from '@/lib/audit';
 
 async function ensureKasTables() {
   await db.execute(`
@@ -342,11 +343,29 @@ export async function POST(req: Request) {
       const rawVal = String(body.nominal ?? '').trim();
       const nowWib = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
 
+      // Ambil nilai lama dulu untuk log sebelum-sesudah
+      const oldRes = await db.execute({
+        sql: `SELECT nominal FROM kas_saldo_aktual WHERE cabang = ? AND tanggal = ? LIMIT 1`,
+        args: [targetCab, tanggal],
+      });
+      const oldNom = oldRes.rows[0] ? Number(oldRes.rows[0].nominal || 0) : null;
+
       if (rawVal === '') {
         await db.execute({
           sql: `DELETE FROM kas_saldo_aktual WHERE cabang = ? AND tanggal = ?`,
           args: [targetCab, tanggal],
         });
+
+        await logAudit({
+          user: session,
+          modul: 'KAS_GUDANG',
+          aksi: 'HAPUS',
+          targetId: `${targetCab}:${tanggal}`,
+          ringkasan: `Kosongkan saldo aktual cash ${targetCab} tgl ${tanggal}`,
+          dataLama: oldNom !== null ? { tanggal, cabang: targetCab, nominal: oldNom } : null,
+          ipAddress: getClientIp(req),
+        });
+
         return NextResponse.json({ ok: true, message: 'Saldo aktual cash dikosongkan.' });
       }
 
@@ -359,6 +378,17 @@ export async function POST(req: Request) {
                 updated_by = excluded.updated_by,
                 updated_at = excluded.updated_at`,
         args: [targetCab, tanggal, nominal, session.nama, nowWib],
+      });
+
+      await logAudit({
+        user: session,
+        modul: 'KAS_GUDANG',
+        aksi: oldNom === null ? 'TAMBAH' : 'EDIT',
+        targetId: `${targetCab}:${tanggal}`,
+        ringkasan: `Saldo aktual cash ${targetCab} tgl ${tanggal}: Rp ${nominal.toLocaleString('id-ID')}`,
+        dataLama: oldNom !== null ? { tanggal, cabang: targetCab, nominal: oldNom } : null,
+        dataBaru: { tanggal, cabang: targetCab, nominal },
+        ipAddress: getClientIp(req),
       });
 
       return NextResponse.json({
@@ -380,10 +410,20 @@ export async function POST(req: Request) {
       );
     }
 
-    await db.execute({
+    const insertRes = await db.execute({
       sql: `INSERT INTO kas_gudang (cabang, tanggal, jenis, kategori, uraian, nominal, admin)
             VALUES (?, ?, ?, ?, ?, ?, ?)`,
       args: [targetCab, tanggal, jenis, kategori, uraian, nominal, session.nama],
+    });
+
+    await logAudit({
+      user: session,
+      modul: 'KAS_GUDANG',
+      aksi: 'TAMBAH',
+      targetId: insertRes.lastInsertRowid ? String(insertRes.lastInsertRowid) : null,
+      ringkasan: `${kategori} (${targetCab}) — ${uraian} Rp ${nominal.toLocaleString('id-ID')}`,
+      dataBaru: { cabang: targetCab, tanggal, jenis, kategori, uraian, nominal },
+      ipAddress: getClientIp(req),
     });
 
     return NextResponse.json({ ok: true, message: 'Mutasi kas / setoran berhasil dicatat.' });
@@ -402,7 +442,34 @@ export async function DELETE(req: Request) {
     const id = Number(searchParams.get('id') || 0);
     if (!id) return NextResponse.json({ ok: false, error: 'ID transaksi tidak valid.' }, { status: 400 });
 
+    const existingRes = await db.execute({
+      sql: `SELECT id, cabang, tanggal, jenis, kategori, uraian, nominal, admin
+            FROM kas_gudang WHERE id = ? LIMIT 1`,
+      args: [id],
+    });
+    const oldRow = existingRes.rows[0] || null;
+
     await db.execute({ sql: 'DELETE FROM kas_gudang WHERE id = ?', args: [id] });
+
+    if (oldRow) {
+      await logAudit({
+        user: session,
+        modul: 'KAS_GUDANG',
+        aksi: 'HAPUS',
+        targetId: String(id),
+        ringkasan: `Hapus ${String(oldRow.kategori)} (${String(oldRow.cabang)}) — ${String(oldRow.uraian)} Rp ${Number(oldRow.nominal || 0).toLocaleString('id-ID')}`,
+        dataLama: {
+          cabang: oldRow.cabang,
+          tanggal: oldRow.tanggal,
+          jenis: oldRow.jenis,
+          kategori: oldRow.kategori,
+          uraian: oldRow.uraian,
+          nominal: Number(oldRow.nominal || 0),
+        },
+        ipAddress: getClientIp(req),
+      });
+    }
+
     return NextResponse.json({ ok: true, message: 'Mutasi kas dihapus.' });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Gagal menghapus kas';
