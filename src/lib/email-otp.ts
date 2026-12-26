@@ -103,6 +103,7 @@ export async function sendOtpEmail(params: {
   nama: string;
   code: string;
   purpose: 'RESET_PASSWORD' | 'VERIFY_EMAIL';
+  actionUrl?: string;
 }) {
   const user = process.env.GMAIL_USER;
   const pass = process.env.GMAIL_APP_PASSWORD;
@@ -121,6 +122,14 @@ export async function sendOtpEmail(params: {
     ? 'Gunakan kode OTP berikut untuk mereset password akun Anda:'
     : 'Gunakan kode OTP berikut untuk memverifikasi alamat email akun Anda:';
 
+  const buttonHtml = params.actionUrl
+    ? `<div style="text-align: center; margin: 18px 0;">
+         <a href="${params.actionUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 13px; padding: 10px 20px; border-radius: 8px;">
+           Buka Halaman Aktivasi Akun
+         </a>
+       </div>`
+    : '';
+
   const html = `
     <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
       <div style="background: #0f172a; color: #ffffff; padding: 16px 20px;">
@@ -134,6 +143,7 @@ export async function sendOtpEmail(params: {
             ${params.code}
           </span>
         </div>
+        ${buttonHtml}
         <p style="font-size: 12px; color: #64748b;">
           Kode ini berlaku selama <strong>10 menit</strong>. Abaikan email ini jika Anda tidak merasa melakukan permintaan ini.
         </p>
@@ -153,3 +163,4 @@ export async function sendOtpEmail(params: {
     html,
   });
 }
+

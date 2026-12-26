@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
 import { getSession, isStrongPassword, PASSWORD_RULE_MSG, UserRole } from '@/lib/auth';
 import { ensureAuditSchema, getClientIp, logAudit } from '@/lib/audit';
+import { createAndSaveOtp, sendOtpEmail } from '@/lib/email-otp';
 
 const VALID_ROLES: UserRole[] = ['PUSAT', 'ADMIN_CABANG', 'STAF_CABANG'];
 
@@ -123,11 +124,39 @@ export async function POST(req: Request) {
         args: [username, hash, nama, email, role, cabang],
       });
 
+      const newUserId = Number(insertRes.lastInsertRowid);
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      let emailInfo = '';
+
+      if (cleanEmail && newUserId) {
+        try {
+          const code = await createAndSaveOtp(newUserId, cleanEmail, 'VERIFY_EMAIL');
+          const origin =
+            req.headers.get('origin') ||
+            process.env.NEXT_PUBLIC_APP_URL ||
+            'http://localhost:3000';
+          const activateUrl = `${origin}/activate?email=${encodeURIComponent(cleanEmail)}`;
+
+          await sendOtpEmail({
+            to: cleanEmail,
+            nama: String(nama || username),
+            code,
+            purpose: 'VERIFY_EMAIL',
+            actionUrl: activateUrl, 
+          });
+
+          emailInfo = ` Email aktivasi (OTP + link) telah dikirim ke ${cleanEmail}.`;
+        } catch (mailErr) {
+          console.error('Gagal kirim email aktivasi:', mailErr);
+          emailInfo = ' (Akun dibuat, namun email aktivasi gagal terkirim — cek GMAIL_USER / GMAIL_APP_PASSWORD).';
+        }
+      }
+
       await logAudit({
         user: session,
         modul: 'USERS',
         aksi: 'TAMBAH',
-        targetId: insertRes.lastInsertRowid ? String(insertRes.lastInsertRowid) : username,
+        targetId: newUserId ? String(newUserId) : username,
         ringkasan: `Tambah akun baru ${username} (${role} - ${cabang})`,
         dataBaru: { username, nama, email, role, cabang },
         ipAddress: getClientIp(req),
@@ -135,7 +164,7 @@ export async function POST(req: Request) {
 
       return NextResponse.json({
         ok: true,
-        message: `Akun ${username} (${role} - ${cabang}) berhasil dibuat.`,
+        message: `Akun ${username} (${role} - ${cabang}) berhasil dibuat.${emailInfo}`,
       });
     }
 
