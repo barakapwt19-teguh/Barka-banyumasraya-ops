@@ -15,6 +15,7 @@ function ActivateForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [resending, setResending] = useState(false);
 
   async function handleActivate(e: React.FormEvent) {
     e.preventDefault();
@@ -46,6 +47,34 @@ function ActivateForm() {
       setLoading(false);
     }
   }
+
+  async function handleResendOtp() {
+    if (!email.trim()) {
+        setError('Isi kolom Email Terdaftar terlebih dahulu.');
+        return;
+    }
+    setResending(true);
+    setError('');
+    setSuccess('');
+    try {
+        const res = await fetch('/api/auth/resend-activation-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+        setError(data.error || 'Gagal mengirim ulang OTP');
+        } else {
+        setOtp('');
+        setSuccess(data.message || 'Kode OTP baru telah dikirim ke email Anda.');
+        }
+    } catch {
+        setError('Gagal terhubung ke server.');
+    } finally {
+        setResending(false);
+    }
+ }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-900 px-4">
@@ -143,12 +172,22 @@ function ActivateForm() {
             {loading ? 'Memproses...' : 'Verifikasi & Aktifkan Akun'}
           </button>
 
-          <Link
-            href="/login"
-            className="block text-center text-xs font-semibold text-slate-600 hover:text-slate-900 pt-1"
-          >
-            ← Kembali ke Login
-          </Link>
+          <div className="flex items-center justify-between text-xs pt-1">
+            <button
+                type="button"
+                onClick={handleResendOtp}
+                disabled={resending}
+                className="font-semibold text-blue-700 hover:underline disabled:opacity-50 cursor-pointer"
+            >
+                {resending ? 'Mengirim ulang...' : 'Kirim ulang OTP'}
+            </button>
+            <Link
+                href="/login"
+                className="font-semibold text-slate-600 hover:text-slate-900"
+            >
+                ← Kembali ke Login
+            </Link>
+          </div>
         </form>
       </div>
     </div>
