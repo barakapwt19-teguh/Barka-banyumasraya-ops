@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     await ensureAuditSchema();
 
     const res = await db.execute({
-      sql: `SELECT id, username, email, password_hash, nama, role, cabang FROM users WHERE LOWER(username) = ? LIMIT 1`,
+      sql: `SELECT id, username, email, email_verified, password_hash, nama, role, cabang FROM users WHERE LOWER(username) = ? LIMIT 1`,
       args: [uname],
     });
 
@@ -52,6 +52,17 @@ export async function POST(req: Request) {
     const rawRole = String(row.role || 'ADMIN_CABANG').trim().toUpperCase() as UserRole;
     const role: UserRole = VALID_ROLES.includes(rawRole) ? rawRole : 'ADMIN_CABANG';
     const userEmail = row.email ? String(row.email).trim().toLowerCase() : null;
+
+    // Blokir login jika akun non-PUSAT memiliki email tetapi belum verifikasi OTP
+    if (role !== 'PUSAT' && userEmail && Number(row.email_verified || 0) !== 1) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: 'Email akun ini belum diverifikasi. Silakan buka link aktivasi di email Anda untuk verifikasi dan membuat password.',
+        },
+        { status: 403 }
+      );
+    }
 
     const sessionPayload: UserSession = {
       id: Number(row.id),
