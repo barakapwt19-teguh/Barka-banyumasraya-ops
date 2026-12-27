@@ -56,7 +56,7 @@ export default function PengaturanTab({
   newEmail = '',
   setNewEmail,
 }: PengaturanTabProps) {
-  const [subTab, setSubTab] = useState<'akun' | 'audit'>('akun');
+  const [subTab, setSubTab] = useState<'akun' | 'audit' | 'saldo_awal'>('akun');
   const [myNewPass, setMyNewPass] = useState('');
   const [myConfirmPass, setMyConfirmPass] = useState('');
   const [passError, setPassError] = useState('');
@@ -72,6 +72,180 @@ export default function PengaturanTab({
   const [auditAksi, setAuditAksi] = useState('ALL');
   const [auditQ, setAuditQ] = useState('');
   const [expandedAuditId, setExpandedAuditId] = useState<number | null>(null);
+
+  // State Setup Saldo Awal (Khusus PUSAT)
+  const [saldoRows, setSaldoRows] = useState<any[]>([]);
+  const [loadingSaldo, setLoadingSaldo] = useState(false);
+  const [saKategori, setSaKategori] = useState<
+    'KAS_GUDANG' | 'PENAMPUNG' | 'SETORAN_4HARI' | 'KASBON' | 'TAGIHAN_DISTRIBUSI' | 'TAGIHAN_KIRIM'
+  >('KAS_GUDANG');
+  const [saCabang, setSaCabang] = useState('PURWOKERTO');
+  const [saTanggal, setSaTanggal] = useState(() =>
+    new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10)
+  );
+  const [saRef, setSaRef] = useState('');
+  const [saNama, setSaNama] = useState('');
+  const [saCash, setSaCash] = useState('');
+  const [saRek, setSaRek] = useState('');
+  const [saKet, setSaKet] = useState('');
+
+  const [saMode, setSaMode] = useState<'satuan' | 'paste'>('satuan');
+  const [saPasteText, setSaPasteText] = useState('');
+
+  const loadSaldoAwal = useCallback(async () => {
+    if (user.role !== 'PUSAT') return;
+    setLoadingSaldo(true);
+    try {
+      const res = await fetch('/api/saldo-awal');
+      const data = await res.json();
+      if (data.ok) setSaldoRows(data.rows || []);
+    } finally {
+      setLoadingSaldo(false);
+    }
+  }, [user.role]);
+
+  useEffect(() => {
+    if (subTab === 'saldo_awal' && user.role === 'PUSAT') loadSaldoAwal();
+  }, [subTab, user.role, loadSaldoAwal]);
+
+  async function simpanSaldoAwal(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch('/api/saldo-awal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kategori: saKategori,
+        cabang: saKategori === 'PENAMPUNG' ? 'PUSAT' : saCabang,
+        tanggal: saTanggal,
+        refKode: saRef,
+        nama: saNama,
+        nominalCash: saCash,
+        nominalRekening: saRek,
+        keterangan: saKet,
+      }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      alert(data.message);
+      setSaRef('');
+      setSaNama('');
+      setSaCash('');
+      setSaRek('');
+      setSaKet('');
+      loadSaldoAwal();
+    } else {
+      alert(data.error || 'Gagal menyimpan saldo awal');
+    }
+  }
+
+  async function simpanPasteSaldoAwal() {
+    const lines = saPasteText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    if (lines.length === 0) {
+      alert('Tempelkan minimal 1 baris data dari Excel terlebih dahulu.');
+      return;
+    }
+
+    // Ubah format "11:12:26" (DD:MM:YY) atau "11/12/26" menjadi "2026-12-11"
+    const normTgl = (raw: string) => {
+      const s = String(raw || '').trim();
+      const m = s.match(/^(\d{1,2})[:/\-](\d{1,2})[:/\-](\d{2,4})$/);
+      if (m) {
+        const dd = m[1].padStart(2, '0');
+        const mm = m[2].padStart(2, '0');
+        const yy = m[3].length === 2 ? `20${m[3]}` : m[3];
+        return `${yy}-${mm}-${dd}`;
+      }
+      return s || saTanggal;
+    };
+
+    // Bersihkan tanda titik/spasi berlebih di akhir cabang ("PURWOKERTO ." -> "PURWOKERTO")
+    const normCabang = (raw: string) => {
+      const s = String(raw || saCabang)
+        .replace(/\./g, '')
+        .trim()
+        .toUpperCase();
+
+      if (!s) return saCabang;
+      if (s.includes('PWT') || s.includes('PURWOKERTO')) return 'PURWOKERTO';
+      if (s.includes('PBG') || s.includes('PURBALINGGA')) return 'PURBALINGGA';
+      if (s.includes('BNR') || s.includes('BANJARNEGARA')) return 'BANJARNEGARA';
+      if (s.includes('CLP') || s.includes('CILACAP')) return 'CILACAP';
+      if (s.includes('KBM') || s.includes('KEBUMEN')) return 'KEBUMEN';
+      if (s.includes('BMS') || s.includes('BANYUMAS')) return 'BANYUMAS SELATAN';
+      return s;
+    };
+
+    const isDualNominal = saKategori === 'KAS_GUDANG' || saKategori === 'PENAMPUNG';
+
+    const items = lines.map((line) => {
+      const cols = line.split('\t').map((c) => c.trim());
+
+      // Format dual (Kas Gudang / Penampung): Tanggal | Cabang | Ref | Label | Cash | Rekening | Ket
+      if (isDualNominal) {
+        return {
+          kategori: saKategori,
+          tanggal: normTgl(cols[0]),
+          cabang: saKategori === 'PENAMPUNG' ? 'PUSAT' : normCabang(cols[1]),
+          refKode: cols[2] || '',
+          nama: cols[3] || '',
+          nominalCash: cols[4] || '0',
+          nominalRekening: cols[5] || '0',
+          keterangan: cols[6] || '',
+        };
+      }
+
+      // Format Tagihan Lama Excel Anda: Tanggal | No. Resi | Nama/Customer | Nominal | Cabang | Ket (opsional)
+      if (saKategori === 'TAGIHAN_DISTRIBUSI' || saKategori === 'TAGIHAN_KIRIM') {
+        return {
+          kategori: saKategori,
+          tanggal: normTgl(cols[0]),
+          refKode: cols[1] || '',
+          nama: cols[2] || '',
+          nominalCash: cols[3] || '0',
+          nominalRekening: '0',
+          cabang: normCabang(cols[4]),
+          keterangan: cols[5] || '',
+        };
+      }
+
+      // Format Kasbon / Setoran 4 Hari: Tanggal | Cabang | Ref | Nama | Nominal | Ket
+      return {
+        kategori: saKategori,
+        tanggal: normTgl(cols[0]),
+        cabang: normCabang(cols[1]),
+        refKode: cols[2] || '',
+        nama: cols[3] || '',
+        nominalCash: cols[4] || '0',
+        nominalRekening: '0',
+        keterangan: cols[5] || '',
+      };
+    });
+
+    const res = await fetch('/api/saldo-awal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kategori: saKategori, items }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      alert(data.message);
+      setSaPasteText('');
+      loadSaldoAwal();
+    } else {
+      alert(data.error || 'Gagal menyimpan paste Excel.');
+    }
+  }
+
+  async function hapusSaldoAwal(id: number) {
+    if (!confirm('Hapus data saldo awal ini?')) return;
+    const res = await fetch(`/api/saldo-awal?id=${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (data.ok) loadSaldoAwal();
+  }
 
   useEffect(() => {
     loadUsers();
@@ -176,7 +350,13 @@ export default function PengaturanTab({
           </span>
           <button
             type="button"
-            onClick={() => (subTab === 'audit' ? loadAuditLogs() : loadUsers())}
+            onClick={() =>
+              subTab === 'audit'
+                ? loadAuditLogs()
+                : subTab === 'saldo_awal'
+                ? loadSaldoAwal()
+                : loadUsers()
+            }
             className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-lg text-[11px] shadow-xs cursor-pointer transition"
           >
             🔄 Refresh
@@ -209,6 +389,19 @@ export default function PengaturanTab({
               }`}
             >
               📋 Log Aktivitas User ({auditRows.length})
+            </button>
+          )}
+          {user.role === 'PUSAT' && (
+            <button
+              type="button"
+              onClick={() => setSubTab('saldo_awal')}
+              className={`px-3 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
+                subTab === 'saldo_awal'
+                  ? 'bg-emerald-800 text-white border-emerald-800 shadow-2xs'
+                  : 'bg-white border-emerald-300 text-emerald-950 hover:bg-emerald-50'
+              }`}
+            >
+              🚀 Setup Saldo Awal ({saldoRows.length})
             </button>
           )}
         </div>
@@ -259,8 +452,10 @@ export default function PengaturanTab({
         </div>
       )}
 
-      {/* 3. KONTEN UTAMA */}
-      {subTab === 'akun' ? (
+      {/* 3. KONTEN UTAMA (3 BLOK TERPISAH && AGAR TIDAK BERTUMPUK) */}
+
+      {/* SUB-TAB 1: AKUN & PASSWORD */}
+      {subTab === 'akun' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-auto bg-white divide-y divide-sky-200">
           {/* FORM TAMBAH USER (KHUSUS PUSAT) */}
           {user.role === 'PUSAT' && (
@@ -450,8 +645,10 @@ export default function PengaturanTab({
             </div>
           </div>
         </div>
-      ) : (
-        /* SUB-TAB AUDIT LOG (KHUSUS PUSAT) */
+      )}
+
+      {/* SUB-TAB 2: AUDIT LOG (KHUSUS PUSAT) */}
+      {subTab === 'audit' && user.role === 'PUSAT' && (
         <div className="flex-1 min-h-0 flex flex-col bg-white">
           {/* Bar Filter Audit Log */}
           <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2 text-[11px] shrink-0">
@@ -487,6 +684,7 @@ export default function PengaturanTab({
               <option value="LAPORAN">LAPORAN</option>
               <option value="HR">HR</option>
               <option value="USERS">USERS</option>
+              <option value="SALDO_AWAL">SALDO_AWAL</option>
             </select>
             <select
               value={auditAksi}
@@ -555,7 +753,9 @@ export default function PengaturanTab({
                             {row.created_at}
                           </td>
                           <td className="p-1.5">
-                            <span className="font-bold text-slate-900">{row.user_nama || row.username}</span>
+                            <span className="font-bold text-slate-900">
+                              {row.user_nama || row.username}
+                            </span>
                             <span className="block text-[10px] text-slate-500">
                               {row.username}
                               {row.user_email ? ` • ${row.user_email}` : ''}
@@ -576,7 +776,10 @@ export default function PengaturanTab({
                               {row.aksi}
                             </span>
                           </td>
-                          <td className="p-1.5 text-slate-800 max-w-md truncate" title={row.ringkasan}>
+                          <td
+                            className="p-1.5 text-slate-800 max-w-md truncate"
+                            title={row.ringkasan}
+                          >
                             {row.ringkasan}
                             {row.target_id && (
                               <span className="ml-1 text-[10px] text-slate-400 font-mono">
@@ -631,6 +834,279 @@ export default function PengaturanTab({
           </div>
         </div>
       )}
+
+      {/* SUB-TAB 3: SETUP SALDO AWAL (KHUSUS PUSAT) */}
+      {subTab === 'saldo_awal' && user.role === 'PUSAT' && (
+        <div className="flex-1 min-h-0 flex flex-col bg-white overflow-auto">
+          <div className="px-4 py-1.5 bg-emerald-100/70 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSaMode('satuan')}
+                className={`px-2.5 py-1 rounded font-bold cursor-pointer border ${
+                  saMode === 'satuan'
+                    ? 'bg-emerald-800 text-white border-emerald-800'
+                    : 'bg-white text-emerald-900 border-emerald-300'
+                }`}
+              >
+                ✏️ Input Satuan
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaMode('paste')}
+                className={`px-2.5 py-1 rounded font-bold cursor-pointer border ${
+                  saMode === 'paste'
+                    ? 'bg-emerald-800 text-white border-emerald-800'
+                    : 'bg-white text-emerald-900 border-emerald-300'
+                }`}
+              >
+                📋 Paste Excel (Massal)
+              </button>
+            </div>
+            <span className="text-[10.5px] text-emerald-950 font-semibold">
+              {saKategori === 'KAS_GUDANG' || saKategori === 'PENAMPUNG'
+                ? 'Kolom: Tanggal | Cabang | Ref | Label | Cash | Rekening | Keterangan'
+                : 'Kolom: Tanggal | Cabang | Ref/Resi | Nama/Customer | Nominal | Keterangan'}
+            </span>
+          </div>
+          {saMode === 'satuan' && (
+            <form
+              onSubmit={simpanSaldoAwal}
+              className="px-4 py-3 bg-emerald-50/70 border-b border-emerald-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-[11px] shrink-0"
+            >              
+              <div>
+                <label className="block font-bold mb-0.5 text-slate-700">Pos Saldo Awal *</label>
+                <select
+                  value={saKategori}
+                  onChange={(e) => setSaKategori(e.target.value as any)}
+                  className="w-full px-2 py-1 border border-slate-300 rounded bg-white font-bold"
+                >
+                  <option value="KAS_GUDANG">Kas Gudang (Cash &amp; Rekening)</option>
+                  <option value="PENAMPUNG">Kas Penampung (Cash &amp; Rekening)</option>
+                  <option value="SETORAN_4HARI">Kewajiban Setoran 4 Hari Terakhir</option>
+                  <option value="KASBON">Sisa Kasbon Karyawan</option>
+                  <option value="TAGIHAN_DISTRIBUSI">Sisa Tagihan Distribusi (Lama)</option>
+                  <option value="TAGIHAN_KIRIM">Sisa Tagihan Barang Kirim (Lama)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold mb-0.5 text-slate-700">Cabang</label>
+                <select
+                  value={saKategori === 'PENAMPUNG' ? 'PUSAT' : saCabang}
+                  disabled={saKategori === 'PENAMPUNG'}
+                  onChange={(e) => setSaCabang(e.target.value)}
+                  className="w-full px-2 py-1 border border-slate-300 rounded bg-white disabled:opacity-50 font-bold"
+                >
+                  {saKategori === 'PENAMPUNG' ? (
+                    <option value="PUSAT">PUSAT</option>
+                  ) : (
+                    CABANG_LIST.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold mb-0.5 text-slate-700">Tanggal Cut-Off / Asli *</label>
+                <input
+                  type="date"
+                  value={saTanggal}
+                  onChange={(e) => setSaTanggal(e.target.value)}
+                  className="w-full px-2 py-1 border border-slate-300 rounded bg-white font-bold"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold mb-0.5 text-slate-700">
+                  {saKategori.startsWith('TAGIHAN_') ? 'No. Resi *' : 'Kode Ref (Opsional)'}
+                </label>
+                <input
+                  type="text"
+                  value={saRef}
+                  onChange={(e) => setSaRef(e.target.value)}
+                  placeholder={saKategori.startsWith('TAGIHAN_') ? 'G-001...' : 'SA-001'}
+                  className="w-full px-2 py-1 border border-slate-300 rounded bg-white uppercase"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold mb-0.5 text-slate-700">
+                  {saKategori === 'KASBON'
+                    ? 'Nama Karyawan *'
+                    : saKategori === 'SETORAN_4HARI'
+                    ? 'Nama Sopir / AG *'
+                    : saKategori.startsWith('TAGIHAN_')
+                    ? 'Nama Customer *'
+                    : 'Label / Pemegang (Opsional)'}
+                </label>
+                <input
+                  type="text"
+                  value={saNama}
+                  onChange={(e) => setSaNama(e.target.value)}
+                  placeholder="Nama..."
+                  className="w-full px-2 py-1 border border-slate-300 rounded bg-white uppercase"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold mb-0.5 text-slate-700">
+                  {saKategori === 'KAS_GUDANG' || saKategori === 'PENAMPUNG'
+                    ? 'Nominal Cash (Rp)'
+                    : 'Nominal Tagihan / Kewajiban (Rp)'}
+                </label>
+                <input
+                  type="number"
+                  value={saCash}
+                  onChange={(e) => setSaCash(e.target.value)}
+                  placeholder="0"
+                  className="w-full px-2 py-1 border border-slate-300 rounded bg-white font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold mb-0.5 text-slate-700">
+                  Nominal Rekening (Rp){' '}
+                  {saKategori === 'KAS_GUDANG' && saCabang === 'PURWOKERTO' && (
+                    <span className="text-rose-600 text-[10px]">(Nonaktif di PWT)</span>
+                  )}
+                </label>
+                <input
+                  type="number"
+                  value={saRek}
+                  disabled={
+                    saKategori !== 'PENAMPUNG' &&
+                    !(saKategori === 'KAS_GUDANG' && saCabang !== 'PURWOKERTO')
+                  }
+                  onChange={(e) => setSaRek(e.target.value)}
+                  placeholder="0"
+                  className="w-full px-2 py-1 border border-slate-300 rounded bg-white font-bold disabled:opacity-40"
+                />
+              </div>
+
+              <div className="flex gap-2 items-end">
+                <div className="flex-1">
+                  <label className="block font-bold mb-0.5 text-slate-700">Keterangan</label>
+                  <input
+                    type="text"
+                    value={saKet}
+                    onChange={(e) => setSaKet(e.target.value)}
+                    placeholder="Catatan cut-off..."
+                    className="w-full px-2 py-1 border border-slate-300 rounded bg-white"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded cursor-pointer shrink-0"
+                >
+                  💾 Simpan
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* 2. TARUH BLOK PASTE EXCEL DI SINI (TEPAT SETELAH </form>) */}
+          {saMode === 'paste' && (
+            <div className="px-4 py-3 bg-emerald-50/70 border-b border-emerald-200 flex flex-col gap-2 text-[11px] shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="font-bold text-slate-700">Pos Saldo Awal:</label>
+                <select
+                  value={saKategori}
+                  onChange={(e) => setSaKategori(e.target.value as any)}
+                  className="px-2 py-1 border border-slate-300 rounded bg-white font-bold"
+                >
+                  <option value="TAGIHAN_DISTRIBUSI">Sisa Tagihan Distribusi (Lama)</option>
+                  <option value="TAGIHAN_KIRIM">Sisa Tagihan Barang Kirim (Lama)</option>
+                  <option value="KASBON">Sisa Kasbon Karyawan</option>
+                  <option value="SETORAN_4HARI">Kewajiban Setoran 4 Hari Terakhir</option>
+                  <option value="KAS_GUDANG">Kas Gudang (Cash &amp; Rekening)</option>
+                  <option value="PENAMPUNG">Kas Penampung (Cash &amp; Rekening)</option>
+                </select>
+              </div>
+              <textarea
+                rows={5}
+                value={saPasteText}
+                onChange={(e) => setSaPasteText(e.target.value)}
+                placeholder="Copy baris dari Excel (Ctrl+C) lalu paste di sini (Ctrl+V)..."
+                className="w-full p-2 border border-emerald-300 rounded bg-white font-mono text-[11px]"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={simpanPasteSaldoAwal}
+                  className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded cursor-pointer"
+                >
+                  🚀 Simpan Semua Baris Paste
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex-1 min-h-0 overflow-auto">
+            <table className="w-full border-collapse whitespace-nowrap text-[11px]">
+              <thead className="bg-emerald-900 text-white sticky top-0 z-10">
+                <tr>
+                  <th className="p-2 text-left">Tanggal</th>
+                  <th className="p-2 text-left">Kategori</th>
+                  <th className="p-2 text-left">Cabang</th>
+                  <th className="p-2 text-left">Ref / Resi</th>
+                  <th className="p-2 text-left">Nama / Customer</th>
+                  <th className="p-2 text-right">Cash / Nominal</th>
+                  <th className="p-2 text-right">Rekening</th>
+                  <th className="p-2 text-left">Keterangan</th>
+                  <th className="p-2 text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {loadingSaldo ? (
+                  <tr>
+                    <td colSpan={9} className="p-6 text-center text-slate-500">
+                      Memuat data saldo awal...
+                    </td>
+                  </tr>
+                ) : saldoRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="p-6 text-center text-slate-500">
+                      Belum ada data saldo awal migrasi.
+                    </td>
+                  </tr>
+                ) : (
+                  saldoRows.map((r) => (
+                    <tr key={r.id} className="hover:bg-emerald-50/40">
+                      <td className="p-1.5 font-semibold">{r.tanggal}</td>
+                      <td className="p-1.5 font-bold text-emerald-900">{r.kategori}</td>
+                      <td className="p-1.5 font-bold">{r.cabang}</td>
+                      <td className="p-1.5 font-mono text-slate-600">{r.ref_kode || '-'}</td>
+                      <td className="p-1.5">{r.nama || '-'}</td>
+                      <td className="p-1.5 text-right font-bold">
+                        Rp {Number(r.nominal_cash || 0).toLocaleString('id-ID')}
+                      </td>
+                      <td className="p-1.5 text-right font-bold text-sky-800">
+                        Rp {Number(r.nominal_rekening || 0).toLocaleString('id-ID')}
+                      </td>
+                      <td className="p-1.5 text-slate-600">{r.keterangan || '-'}</td>
+                      <td className="p-1.5 text-center">
+                        <button
+                          type="button"
+                          onClick={() => hapusSaldoAwal(r.id)}
+                          className="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold text-[10px] cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
-}
+}       
+        

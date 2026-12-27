@@ -99,6 +99,29 @@ export async function GET(req: Request) {
     args: [bulan],
   });
 
+  // 4. Saldo Awal Kas Penampung & Kewajiban Setoran 4 Hari Terakhir dari saldo_awal_migrasi
+  let saldoAwalCash = 0;
+  let saldoAwalRekening = 0;
+  let saldoAwalSetoran4Hari = 0;
+  try {
+    const saRes = await db.execute(
+      `SELECT UPPER(kategori) AS kat, SUM(nominal_cash) AS cash, SUM(nominal_rekening) AS rek
+       FROM saldo_awal_migrasi
+       WHERE UPPER(kategori) IN ('PENAMPUNG', 'SETORAN_4HARI')
+       GROUP BY UPPER(kategori)`
+    );
+    for (const r of saRes.rows) {
+      if (r.kat === 'PENAMPUNG') {
+        saldoAwalCash += Number(r.cash || 0);
+        saldoAwalRekening += Number(r.rek || 0);
+      } else if (r.kat === 'SETORAN_4HARI') {
+        saldoAwalSetoran4Hari += Number(r.cash || 0);
+      }
+    }
+  } catch {
+    // Abaikan jika tabel saldo_awal_migrasi belum dibuat
+  }
+
   const bkCols = await getBarangKirimCols();
   let krmRows: any[] = [];
   if (bkCols) {
@@ -279,9 +302,14 @@ export async function GET(req: Request) {
 
   // Perhitungan Saldo Cash, Saldo Rekening & Total Saldo
   const totalDanaMasukPenampung =
-    totalSetorCashCabang + totalSetorTransferCabang + totalMasukLainPenampung;
-  const saldoCash = totalSetorCashCabang - totalSetorBank;
+    saldoAwalCash +
+    saldoAwalRekening +
+    totalSetorCashCabang +
+    totalSetorTransferCabang +
+    totalMasukLainPenampung;
+  const saldoCash = saldoAwalCash + totalSetorCashCabang - totalSetorBank;
   const saldoRekening =
+    saldoAwalRekening +
     totalSetorTransferCabang +
     totalMasukLainPenampung +
     totalSetorBank -
@@ -290,13 +318,16 @@ export async function GET(req: Request) {
   const totalSaldo = saldoCash + saldoRekening;
   const sisaKewajibanJatuhTempoH4 = Math.max(
     0,
-    estimasiJatuhTempoSampaiHariIni - totalSetorPusat
+    saldoAwalSetoran4Hari + estimasiJatuhTempoSampaiHariIni - totalSetorPusat
   );
 
   return NextResponse.json({
     ok: true,
     bulan,
     summary: {
+      saldoAwalCash,
+      saldoAwalRekening,
+      saldoAwalSetoran4Hari,
       totalSetorCashCabang,
       totalSetorTransferCabang,
       totalMasukLainPenampung,

@@ -182,6 +182,28 @@ export async function GET(req: Request) {
     adjTotals.penyesuaianLain += Number(r.penyesuaian_lain || 0);
   });
 
+  // 7. Ambil Estimasi Setoran 4 Hari Terakhir dari saldo_awal_migrasi
+  let saldoAwalSetoranRows: any[] = [];
+  try {
+    const saSql =
+      cab === 'ALL'
+        ? `SELECT cabang, tanggal, nominal_cash
+           FROM saldo_awal_migrasi
+           WHERE UPPER(kategori) = 'SETORAN_4HARI' AND substr(tanggal, 1, 7) = ?`
+        : `SELECT cabang, tanggal, nominal_cash
+           FROM saldo_awal_migrasi
+           WHERE UPPER(kategori) = 'SETORAN_4HARI'
+             AND UPPER(cabang) = ?
+             AND substr(tanggal, 1, 7) = ?`;
+    const saRes = await db.execute({
+      sql: saSql,
+      args: cab === 'ALL' ? [bulan] : [cab.toUpperCase(), bulan],
+    });
+    saldoAwalSetoranRows = saRes.rows;
+  } catch {
+    // Abaikan jika tabel saldo_awal_migrasi belum dibuat
+  }
+
   // Kerangka harian 01 s/d akhir bulan
   const [yrStr, moStr] = bulan.split('-');
   const year = Number(yrStr);
@@ -407,6 +429,16 @@ export async function GET(req: Request) {
       dailyRows[i].estimasiSetorH4 = dailyRows[i - 4].kewajibanSetor;
     }
   }
+
+  // Tambahkan saldo awal Kewajiban Setoran 4 Hari Terakhir langsung ke kolom Estimasi (H+4)
+  saldoAwalSetoranRows.forEach((r) => {
+    const tgl = String(r.tanggal || '').slice(0, 10);
+    const nom = Number(r.nominal_cash || 0);
+    const row = dailyRows.find((d: any) => d.tanggalISO === tgl);
+    if (row) {
+      row.estimasiSetorH4 += nom;
+    }
+  });
 
   const dailyTotals = dailyRows.reduce(
     (acc, d) => ({

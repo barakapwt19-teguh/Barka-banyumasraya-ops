@@ -7,6 +7,7 @@ interface HrTabProps {
   CabangSelectorCompact: React.ReactNode;
   fmtRp: (n: number) => string;
   notify: (msg: string, type?: 'ok' | 'err') => void;
+  userRole?: string;
 }
 
 export default function HrTab({
@@ -14,9 +15,11 @@ export default function HrTab({
   CabangSelectorCompact,
   fmtRp,
   notify,
+  userRole,
 }: HrTabProps) {
+  const isStafOnly = userRole === 'STAF_CABANG';
   const [hrSubTab, setHrSubTab] = useState<'gas_recap' | 'absensi' | 'payroll' | 'karyawan'>(
-    'gas_recap'
+    isStafOnly ? 'absensi' : 'gas_recap'
   );
   const [hrPeriode, setHrPeriode] = useState(() => new Date().toISOString().slice(0, 7));
   const [hrTanggal, setHrTanggal] = useState(() => new Date().toISOString().slice(0, 10));
@@ -109,6 +112,12 @@ export default function HrTab({
     loadHr();
     loadGasHr();
   }, [loadHr, loadGasHr]);
+
+  useEffect(() => {
+    if (isStafOnly && hrSubTab !== 'absensi') {
+      setHrSubTab('absensi');
+    }
+  }, [isStafOnly, hrSubTab]);
 
   async function tambahKaryawan(e: React.FormEvent) {
     e.preventDefault();
@@ -231,17 +240,19 @@ export default function HrTab({
       {/* 2. STRIP SUB-TAB (BIRU MUDA, TERKUNCI DIAM) */}
       <div className="bg-sky-100 border-b border-sky-200 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex flex-wrap gap-1.5 text-[11px]">
-          <button
-            type="button"
-            onClick={() => setHrSubTab('gas_recap')}
-            className={`px-3 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
-              hrSubTab === 'gas_recap'
-                ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
-                : 'bg-white border-sky-300 text-teal-950 hover:bg-sky-50'
-            }`}
-          >
-            🔗 Performa &amp; Payroll GAS ({(gasHrData.absensiRecap || []).length})
-          </button>
+          {!isStafOnly && (
+            <button
+              type="button"
+              onClick={() => setHrSubTab('gas_recap')}
+              className={`px-3 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
+                hrSubTab === 'gas_recap'
+                  ? 'bg-teal-800 text-white border-teal-800 shadow-2xs'
+                  : 'bg-white border-sky-300 text-teal-950 hover:bg-sky-50'
+              }`}
+            >
+              🔗 Performa &amp; Payroll GAS ({(gasHrData.absensiRecap || []).length})
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setHrSubTab('absensi')}
@@ -253,28 +264,32 @@ export default function HrTab({
           >
             🕒 Histori Absensi ({(gasHrData.absensiLog || []).length})
           </button>
-          <button
-            type="button"
-            onClick={() => setHrSubTab('payroll')}
-            className={`px-3 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
-              hrSubTab === 'payroll'
-                ? 'bg-sky-800 text-white border-sky-800 shadow-2xs'
-                : 'bg-white border-sky-300 text-sky-900 hover:bg-sky-50'
-            }`}
-          >
-            💵 Slip Payroll Manual
-          </button>
-          <button
-            type="button"
-            onClick={() => setHrSubTab('karyawan')}
-            className={`px-3 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
-              hrSubTab === 'karyawan'
-                ? 'bg-sky-800 text-white border-sky-800 shadow-2xs'
-                : 'bg-white border-sky-300 text-sky-900 hover:bg-sky-50'
-            }`}
-          >
-            👥 Data Karyawan ({(gasHrData.karyawanRecap || []).length || employees.length})
-          </button>
+          {!isStafOnly && (
+            <>
+              <button
+                type="button"
+                onClick={() => setHrSubTab('payroll')}
+                className={`px-3 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
+                  hrSubTab === 'payroll'
+                    ? 'bg-sky-800 text-white border-sky-800 shadow-2xs'
+                    : 'bg-white border-sky-300 text-sky-900 hover:bg-sky-50'
+                }`}
+              >
+                💵 Slip Payroll Manual
+              </button>
+              <button
+                type="button"
+                onClick={() => setHrSubTab('karyawan')}
+                className={`px-3 py-1 rounded-lg font-extrabold border transition cursor-pointer ${
+                  hrSubTab === 'karyawan'
+                    ? 'bg-sky-800 text-white border-sky-800 shadow-2xs'
+                    : 'bg-white border-sky-300 text-sky-900 hover:bg-sky-50'
+                }`}
+              >
+                👥 Data Karyawan ({(gasHrData.karyawanRecap || []).length || employees.length})
+              </button>
+            </>
+          )}
         </div>
 
         <div className="text-[11px] font-bold text-slate-600">

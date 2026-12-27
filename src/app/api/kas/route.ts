@@ -100,6 +100,27 @@ export async function GET(req: Request) {
       if (tgl) saldoAktualMap[tgl] = Number(r.nominal || 0);
     }
 
+    // 6. Saldo Awal Kas Gudang dari tabel saldo_awal_migrasi
+    let saldoAwalCash = 0;
+    let saldoAwalRekening = 0;
+    try {
+      const saRes = await db.execute({
+        sql:
+          cab === 'ALL'
+            ? `SELECT SUM(nominal_cash) AS cash, SUM(nominal_rekening) AS rek
+               FROM saldo_awal_migrasi
+               WHERE UPPER(kategori) = 'KAS_GUDANG'`
+            : `SELECT SUM(nominal_cash) AS cash, SUM(nominal_rekening) AS rek
+               FROM saldo_awal_migrasi
+               WHERE UPPER(kategori) = 'KAS_GUDANG' AND UPPER(cabang) = ?`,
+        args: cab === 'ALL' ? [] : [cab.toUpperCase()],
+      });
+      saldoAwalCash = Number(saRes.rows[0]?.cash || 0);
+      saldoAwalRekening = Number(saRes.rows[0]?.rek || 0);
+    } catch {
+      // Abaikan jika tabel saldo_awal_migrasi belum dibuat
+    }
+
     // Kerangka rekap tanggal 01 s/d akhir bulan
     const [yrStr, moStr] = bulan.split('-');
     const year = Number(yrStr);
@@ -289,13 +310,19 @@ export async function GET(req: Request) {
     );
 
     const totalKasKeluarCash = totalSetorCash + totalBiayaOperasionalGajiKasbon;
-    const saldoFisikCash = setoranDistribusi + tunaiBarangKirim + tagihanMasukCash - totalKasKeluarCash;
-    const saldoRekeningAdminCabang = Math.max(0, transferMasukAdminCabang - totalSetorTransferAdmin);
+    const saldoFisikCash =
+      saldoAwalCash + setoranDistribusi + tunaiBarangKirim + tagihanMasukCash - totalKasKeluarCash;
+    const saldoRekeningAdminCabang = Math.max(
+      0,
+      saldoAwalRekening + transferMasukAdminCabang - totalSetorTransferAdmin
+    );
 
     return NextResponse.json({
       ok: true,
       bulan,
       summary: {
+        saldoAwalCash,
+        saldoAwalRekening,
         setoranDistribusi,
         tunaiBarangKirim,
         tagihanMasukCash,

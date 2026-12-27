@@ -28,6 +28,7 @@ export async function GET(req: Request) {
       armadaRes,
       payrollRes,
       distribusiRes,
+      tagihanBelumLunasRes,
     ] = await Promise.all([
       db.execute({
         sql: `
@@ -91,12 +92,12 @@ export async function GET(req: Request) {
             cabang_terkait AS cabang,
             jenis,
             kategori,
-            ROUND(SUM(nominal), 0) AS total_nominal,
-            COUNT(*) AS jumlah_transaksi
+            uraian,
+            ROUND(nominal, 0) AS nominal,
+            admin
           FROM kas_penampung
           WHERE tanggal LIKE ?
-          GROUP BY tanggal, cabang_terkait, jenis, kategori
-          ORDER BY tanggal ASC, cabang_terkait ASC, jenis ASC, kategori ASC
+          ORDER BY tanggal ASC, id ASC
         `,
         args: [bulanLike],
       }),
@@ -132,7 +133,7 @@ export async function GET(req: Request) {
           ORDER BY tanggal ASC, cabang ASC
         `,
         args: [bulanLike],
-      }),
+      }),      
       db.execute({
         sql: `
           SELECT
@@ -174,6 +175,19 @@ export async function GET(req: Request) {
         `,
         args: [bulanLike],
       }),
+      db.execute({
+        sql: `
+          SELECT cabang, tanggal, no_resi, penerima AS customer, ROUND(tujuan_nom, 0) AS nominal, 'DISTRIBUSI' AS sumber
+          FROM distribusi
+          WHERE UPPER(bayar) = 'TAGIHAN' AND substr(tanggal, 1, 7) = ?
+          UNION ALL
+          SELECT cabang, tanggal, ref_kode AS no_resi, nama AS customer, ROUND(nominal_cash, 0) AS nominal, kategori AS sumber
+          FROM saldo_awal_migrasi
+          WHERE UPPER(kategori) IN ('TAGIHAN_DISTRIBUSI', 'TAGIHAN_KIRIM')
+          ORDER BY tanggal ASC, cabang ASC
+        `,
+        args: [bulan],
+      }).catch(() => ({ rows: [] })),
     ]);
 
     return NextResponse.json({
@@ -186,6 +200,7 @@ export async function GET(req: Request) {
         REKAP_DISTRIBUSI_LT: distribusiRes.rows,
         REKAP_KAS_GUDANG: kasGudangRes.rows,
         REKAP_KAS_PENAMPUNG: kasPenampungRes.rows,
+        REKAP_TAGIHAN_BELUM_LUNAS: tagihanBelumLunasRes.rows,
         REKAP_TAGIHAN: tagihanRes.rows,
         REKAP_ARMADA: armadaRes.rows,
         REKAP_PAYROLL: payrollRes.rows,

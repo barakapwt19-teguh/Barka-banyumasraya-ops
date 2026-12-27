@@ -681,7 +681,12 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
 
           {/* DAFTAR MENU NAVIGASI */}
           <nav className="p-2 space-y-1">
-            {menuItems.map((item) => {
+            {menuItems
+              .filter((item) => {
+                if (item.key === 'penampung' && user?.role !== 'PUSAT') return false;
+                return true;
+              })
+              .map((item) => {
               const active = activeMenu === item.key;
               return (
                 <button
@@ -724,7 +729,9 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
             <div className="px-1.5 py-1 rounded-lg bg-sky-900/40">
               <p className="font-bold text-white truncate">{user?.nama || 'Memuat...'}</p>
               <p className="text-[10px] text-sky-200 truncate">
-                {user?.role === 'PUSAT' ? 'Akses Pusat (6 Cabang)' : `Cabang ${user?.cabang || '-'}`}
+                {user?.role === 'PUSAT'
+                  ? 'Akses Pusat (6 Cabang)'
+                  : `${user?.role === 'STAF_CABANG' ? 'Staf' : 'Admin'} Cabang ${user?.cabang || '-'}`}
               </p>
             </div>
           )}
@@ -854,6 +861,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
               CabangSelectorCompact={CabangSelectorCompact}
               fmtRp={fmtRp}
               notify={notify}
+              userRole={user?.role}
             />
           )}
 
@@ -880,7 +888,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
           )}
           
           {/* ==================== 10. KAS PENAMPUNG ==================== */}
-          {activeMenu === 'penampung' && (
+          {activeMenu === 'penampung' && user?.role === 'PUSAT' && (
             <KasPenampungTab fmtRp={fmtRp} notify={notify} />
           )}
 

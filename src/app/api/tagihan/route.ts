@@ -97,6 +97,18 @@ export async function GET(req: Request) {
     const cab = resolveAllowedCabang(session, searchParams.get('cabang'));
     const bkCols = await getBarangKirimCols();
 
+    // Helper normalisasi kode cabang dari data saldo awal migrasi
+    const normCabang = (raw: unknown) => {
+      const s = String(raw || '').replace(/\./g, '').trim().toUpperCase();
+      if (s.includes('PWT') || s.includes('PURWOKERTO')) return 'PURWOKERTO';
+      if (s.includes('PBG') || s.includes('PURBALINGGA')) return 'PURBALINGGA';
+      if (s.includes('BNR') || s.includes('BANJARNEGARA')) return 'BANJARNEGARA';
+      if (s.includes('CLP') || s.includes('CILACAP')) return 'CILACAP';
+      if (s.includes('KBM') || s.includes('KEBUMEN')) return 'KEBUMEN';
+      if (s.includes('BMS') || s.includes('BANYUMAS')) return 'BANYUMAS SELATAN';
+      return s || 'PURWOKERTO';
+    };
+
     // Ambil seluruh riwayat pembayaran detail
     const detailRes = await db.execute(
       `SELECT no_resi, tgl_bayar, nominal_bayar, metode_bayar, keterangan
@@ -116,6 +128,15 @@ export async function GET(req: Request) {
         metode_bayar: String(r.metode_bayar || 'TUNAI').toUpperCase(),
         keterangan: String(r.keterangan || ''),
       });
+    }
+
+    // Ambil juga ringkasan pelunasan lama (untuk pencocokan tagihan migrasi)
+    const legacyRes = await db.execute(
+      `SELECT no_resi, tgl_lunas, nominal_bayar, metode_bayar, keterangan FROM pelunasan_tagihan`
+    );
+    const legacyMap = new Map<string, any>();
+    for (const r of legacyRes.rows) {
+      legacyMap.set(String(r.no_resi || '').trim().toUpperCase(), r);
     }
 
     // 1. Ambil TAGIHAN dari DISTRIBUSI
@@ -162,94 +183,161 @@ export async function GET(req: Request) {
       bkRawRows = bkRes.rows;
     }
 
+    // 3. Ambil TAGIHAN LAMA dari tabel saldo_awal_migrasi
+    let saldoAwalTagihanRows: any[] = [];
+    try {
+      const saRes = await db.execute(
+        `SELECT kategori, cabang, tanggal, ref_kode, nama, nominal_cash, keterangan
+         FROM saldo_awal_migrasi
+         WHERE UPPER(kategori) IN ('TAGIHAN_DISTRIBUSI', 'TAGIHAN_KIRIM')
+         ORDER BY tanggal ASC, id ASC`
+      );
+      saldoAwalTagihanRows = saRes.rows;
+    } catch {
+      // Abaikan jika tabel saldo_awal_migrasi belum dibuat
+    }
+
     let tagihanDistribusiBelumLunas = 0;
     let tagihanKirimBelumLunas = 0;
     let totalSudahLunas = 0;
 
-    // Petakan baris Tagihan Distribusi
-    const distribusiRows = distRes.rows
-      .map((r) => {
-        const resi = String(r.no_resi || '').trim().toUpperCase();
-        const nominal = Number(r.tujuan_nom || 0);
-        const pay = buildStatusAndSummary(nominal, detailMap.get(resi) || [], {
-          tgl_lunas: r.tgl_lunas,
-          nominal_bayar: r.nominal_bayar,
-          metode_bayar: r.metode_bayar,
-          ket_lunas: r.ket_lunas,
-        });
+    // Petakan baris Tagihan Distribusi (normal)
+    const distMapResi = new Set<string>();
+    const distribusiRows: any[] = distRes.rows.map((r) => {
+      const resi = String(r.no_resi || '').trim().toUpperCase();
+      distMapResi.add(resi);
+      const nominal = Number(r.tujuan_nom || 0);
+      const pay = buildStatusAndSummary(nominal, detailMap.get(resi) || [], {
+        tgl_lunas: r.tgl_lunas,
+        nominal_bayar: r.nominal_bayar,
+        metode_bayar: r.metode_bayar,
+        ket_lunas: r.ket_lunas,
+      });
 
+      totalSudahLunas += pay.nominalBayar;
+      tagihanDistribusiBelumLunas += pay.sisaTagihan;
+
+      const penerimaManifes = String(r.penerima || '').trim();
+      const penerimaAktual = String(r.penerima_aktual || '').trim();
+      let displayPenerima = penerimaManifes || penerimaAktual || '-';
+      if (
+        penerimaManifes &&
+        penerimaAktual &&
+        penerimaAktual.toUpperCase() !== penerimaManifes.toUpperCase()
+      ) {
+        displayPenerima = `${penerimaManifes} (${penerimaAktual})`;
+      }
+
+      return {
+        sumber: 'DISTRIBUSI',
+        cabang: String(r.cabang || ''),
+        tanggalISO: String(r.tanggal || ''),
+        tanggal: formatDateID(String(r.tanggal || '')),
+        resi: String(r.no_resi || ''),
+        pengirim: String(r.pengirim || ''),
+        penerimaManifes,
+        penerimaAktual,
+        customer: displayPenerima,
+        sopir: String(r.sopir || '-'),
+        nominalTagihan: nominal,
+        ...pay,
+      };
+    });
+
+    // Petakan baris Tagihan Barang Kirim (normal)
+    const kirimMapResi = new Set<string>();
+    const kirimRows: any[] = bkRawRows.map((r) => {
+      const resi = String(r.no_resi || '').trim().toUpperCase();
+      kirimMapResi.add(resi);
+      const nominal = Number(r.tunai || 0);
+      const pay = buildStatusAndSummary(nominal, detailMap.get(resi) || [], {
+        tgl_lunas: r.tgl_lunas,
+        nominal_bayar: r.nominal_bayar,
+        metode_bayar: r.metode_bayar,
+        ket_lunas: r.ket_lunas,
+      });
+
+      totalSudahLunas += pay.nominalBayar;
+      tagihanKirimBelumLunas += pay.sisaTagihan;
+
+      const pengirim = String(r.pengirim || '').trim();
+      const penerima = String(r.penerima || '').trim();
+      const tujuan = String(r.tujuan || '').trim();
+
+      return {
+        sumber: 'BARANG KIRIM',
+        cabang: String(r.cabang || ''),
+        tanggalISO: String(r.tanggal || ''),
+        tanggal: formatDateID(String(r.tanggal || '')),
+        resi: String(r.no_resi || ''),
+        pengirim,
+        penerima,
+        tujuan,
+        customer: pengirim || '-',
+        sopir: `${penerima}${tujuan ? ` (${tujuan})` : ''}`,
+        nominalTagihan: nominal,
+        ...pay,
+      };
+    });
+
+    // Gabungkan Tagihan Lama dari saldo_awal_migrasi
+    for (const r of saldoAwalTagihanRows) {
+      const kat = String(r.kategori || '').toUpperCase();
+      const rowCab = normCabang(r.cabang);
+      if (cab !== 'ALL' && rowCab !== cab) continue;
+
+      const resi = String(r.ref_kode || '').trim().toUpperCase();
+      if (!resi) continue;
+
+      const nominal = Number(r.nominal_cash || 0);
+      const leg = legacyMap.get(resi) || {};
+      const pay = buildStatusAndSummary(nominal, detailMap.get(resi) || [], {
+        tgl_lunas: leg.tgl_lunas,
+        nominal_bayar: leg.nominal_bayar,
+        metode_bayar: leg.metode_bayar,
+        ket_lunas: leg.keterangan,
+      });
+
+      if (kat === 'TAGIHAN_DISTRIBUSI' && !distMapResi.has(resi)) {
         totalSudahLunas += pay.nominalBayar;
         tagihanDistribusiBelumLunas += pay.sisaTagihan;
-
-        const penerimaManifes = String(r.penerima || '').trim();
-        const penerimaAktual = String(r.penerima_aktual || '').trim();
-        let displayPenerima = penerimaManifes || penerimaAktual || '-';
-        if (
-          penerimaManifes &&
-          penerimaAktual &&
-          penerimaAktual.toUpperCase() !== penerimaManifes.toUpperCase()
-        ) {
-          displayPenerima = `${penerimaManifes} (${penerimaAktual})`;
-        }
-
-        return {
+        distribusiRows.push({
           sumber: 'DISTRIBUSI',
-          cabang: String(r.cabang || ''),
+          cabang: rowCab,
           tanggalISO: String(r.tanggal || ''),
           tanggal: formatDateID(String(r.tanggal || '')),
-          resi: String(r.no_resi || ''),
-          pengirim: String(r.pengirim || ''),
-          penerimaManifes,
-          penerimaAktual,
-          customer: displayPenerima,
-          sopir: String(r.sopir || '-'),
+          resi,
+          pengirim: '',
+          penerimaManifes: String(r.nama || ''),
+          penerimaAktual: '',
+          customer: String(r.nama || '-'),
+          sopir: 'SALDO AWAL',
           nominalTagihan: nominal,
           ...pay,
-        };
-      })
-      .sort((a, b) => {
-        const rank = (s: string) => (s === 'BELUM LUNAS' ? 0 : s === 'SEBAGIAN' ? 1 : 2);
-        return rank(a.status) - rank(b.status) || a.tanggalISO.localeCompare(b.tanggalISO);
-      });
-
-    // Petakan baris Tagihan Barang Kirim
-    const kirimRows = bkRawRows
-      .map((r) => {
-        const resi = String(r.no_resi || '').trim().toUpperCase();
-        const nominal = Number(r.tunai || 0);
-        const pay = buildStatusAndSummary(nominal, detailMap.get(resi) || [], {
-          tgl_lunas: r.tgl_lunas,
-          nominal_bayar: r.nominal_bayar,
-          metode_bayar: r.metode_bayar,
-          ket_lunas: r.ket_lunas,
         });
-
+      } else if (kat === 'TAGIHAN_KIRIM' && !kirimMapResi.has(resi)) {
         totalSudahLunas += pay.nominalBayar;
         tagihanKirimBelumLunas += pay.sisaTagihan;
-
-        const pengirim = String(r.pengirim || '').trim();
-        const penerima = String(r.penerima || '').trim();
-        const tujuan = String(r.tujuan || '').trim();
-
-        return {
+        kirimRows.push({
           sumber: 'BARANG KIRIM',
-          cabang: String(r.cabang || ''),
+          cabang: rowCab,
           tanggalISO: String(r.tanggal || ''),
           tanggal: formatDateID(String(r.tanggal || '')),
-          resi: String(r.no_resi || ''),
-          pengirim,
-          penerima,
-          tujuan,
-          customer: pengirim || '-',
-          sopir: `${penerima}${tujuan ? ` (${tujuan})` : ''}`,
+          resi,
+          pengirim: String(r.nama || ''),
+          penerima: '',
+          tujuan: '',
+          customer: String(r.nama || '-'),
+          sopir: 'SALDO AWAL',
           nominalTagihan: nominal,
           ...pay,
-        };
-      })
-      .sort((a, b) => {
-        const rank = (s: string) => (s === 'BELUM LUNAS' ? 0 : s === 'SEBAGIAN' ? 1 : 2);
-        return rank(a.status) - rank(b.status) || a.tanggalISO.localeCompare(b.tanggalISO);
-      });
+        });
+      }
+    }
+
+    const rank = (s: string) => (s === 'BELUM LUNAS' ? 0 : s === 'SEBAGIAN' ? 1 : 2);
+    distribusiRows.sort((a, b) => rank(a.status) - rank(b.status) || a.tanggalISO.localeCompare(b.tanggalISO));
+    kirimRows.sort((a, b) => rank(a.status) - rank(b.status) || a.tanggalISO.localeCompare(b.tanggalISO));
 
     const totalTagihanBelumLunas = tagihanDistribusiBelumLunas + tagihanKirimBelumLunas;
 
