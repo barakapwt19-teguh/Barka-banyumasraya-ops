@@ -150,7 +150,7 @@ export default function TerimaTab({
           errorMsg: errors.join(', '),
         };
       });
-  }, [rawPasteManifes, activeCabang, existingResis, CABANG_LIST, parseNum]);
+  }, [rawPasteManifes, activeCabang, existingResis, CABANG_LIST, parseNum, manifesOverrides]);
 
   const manifesErrorCount = useMemo(
     () => parsedManifes.filter((x) => !x.isValid).length,

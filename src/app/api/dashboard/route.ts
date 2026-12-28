@@ -306,10 +306,26 @@ export async function GET(req: Request) {
     if (armadaCols.size > 0) {
       const aNopol = pickCol(armadaCols, ['nopol', 'no_pol', 'plat'], "''");
       const aCab = pickCol(armadaCols, ['cabang'], "''");
-      const aPajak1 = pickCol(armadaCols, ['tgl_pajak_tahunan', 'pajak_tahunan', 'jatuh_tempo_pajak'], 'NULL');
-      const aPajak5 = pickCol(armadaCols, ['tgl_pajak_5th', 'pajak_5_tahunan', 'tgl_stnk', 'stnk'], 'NULL');
-      const aKir = pickCol(armadaCols, ['tgl_kir', 'kir', 'jatuh_tempo_kir'], 'NULL');
-      const aServis = pickCol(armadaCols, ['tgl_servis_berkala', 'tgl_servis', 'servis_berikutnya', 'next_servis'], 'NULL');
+      const aPajak1 = pickCol(
+        armadaCols,
+        ['tgl_pajak', 'tgl_pajak_tahunan', 'pajak_tahunan', 'jatuh_tempo_pajak', 'pajak'],
+        'NULL'
+      );
+      const aPajak5 = pickCol(
+        armadaCols,
+        ['tgl_stnk', 'tgl_pajak_5th', 'pajak_5_tahunan', 'stnk'],
+        'NULL'
+      );
+      const aKir = pickCol(
+        armadaCols,
+        ['tgl_kir', 'kir', 'jatuh_tempo_kir'],
+        'NULL'
+      );
+      const aServis = pickCol(
+        armadaCols,
+        ['tgl_servis_berkala', 'tgl_servis', 'tgl_oli', 'servis_berikutnya', 'next_servis'],
+        'NULL'
+      );
 
       const armadaRes = await db
         .execute({
