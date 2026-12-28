@@ -19,6 +19,8 @@ export default function DashboardTab({
 }: DashboardTabProps) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [dashKpi, setDashKpi] = useState<any>({});
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [armadaAlerts, setArmadaAlerts] = useState<any[]>([]);
   const [loadingDash, setLoadingDash] = useState(false);
   const [dashLtMode, setDashLtMode] = useState<'TODAY' | 'MONTH' | 'RANGE'>('MONTH');
   const [dashLtStart, setDashLtStart] = useState(() => todayWibISO());
@@ -37,6 +39,7 @@ export default function DashboardTab({
       const json = await res.json();
       if (json.ok) {
         setDashKpi({ ...json.kpi, todayISO: json.todayISO, bulanISO: json.bulanISO });
+        setArmadaAlerts(Array.isArray(json.armadaAlerts) ? json.armadaAlerts : []);
       }
     } catch (e) {
       console.error(e);
@@ -89,7 +92,6 @@ export default function DashboardTab({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const rawBuckets: any[] = ltData.buckets || [];
 
-  // Kelompokkan ulang menjadi 4 kategori tetap: 1 Hari, 2 Hari, 3 Hari, >= 4 Hari
   const getBucket = (key: string) =>
     rawBuckets.find((b) => String(b.key || '').toUpperCase() === key) || {
       resi: 0,
@@ -180,6 +182,8 @@ export default function DashboardTab({
     };
   });
 
+  const armadaUrgentCount = armadaAlerts.filter((a) => Number(a.sisaHari) <= 7).length;
+
   const tickerItems = [
     `👋 Selamat bertugas ${user.nama}! Pantau terus arus barang masuk dan jadwal distribusi harian.`,
     `🎯 STANDAR LEADTIME: 1 Hari = minimal 80% (dari jumlah resi yang terkirim).`,
@@ -189,12 +193,15 @@ export default function DashboardTab({
     w4 > 0
       ? `⚠️ ${w4} resi umur ≥ 4 hari di Waiting List perlu segera diprioritaskan pengirimannya.`
       : `📦 Hari ini tercatat ${tmHariIni.resi} resi masuk gudang & ${distHariIni.resi} resi sudah terdistribusi.`,
+    armadaUrgentCount > 0
+      ? `🚛 ARMADA: Ada ${armadaUrgentCount} jadwal pajak/KIR/servis armada yang mendesak atau terlewat!`
+      : `🚛 ARMADA: Jadwal pajak, KIR, dan servis armada dalam pantauan aman.`,
   ];
 
   return (
-    <div className="bg-sky-100 overflow-hidden flex-1 flex flex-col min-h-0">
+    <div className="bg-sky-100 overflow-y-auto flex-1 flex flex-col min-h-0">
       {/* 1. HEADER PAPAN INFORMASI & SAPAAN */}
-      <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-4 border-b border-slate-700">
+      <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-4 border-b border-slate-700 shrink-0">
         <div>
           <div className="flex flex-wrap items-center gap-2 text-[10px]">
             <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black uppercase tracking-wider shadow-xs">
@@ -225,7 +232,7 @@ export default function DashboardTab({
       </div>
 
       {/* 2. TICKER INFORMASI BERJALAN */}
-      <div className="bg-sky-200/90 text-sky-950 px-4 py-2 flex items-center border-b border-sky-300 text-xs">
+      <div className="bg-sky-200/90 text-sky-950 px-4 py-2 flex items-center border-b border-sky-300 text-xs shrink-0">
         <div className="overflow-hidden whitespace-nowrap flex-1">
           <div className="animate-baraka-marquee font-bold">
             <div className="flex items-center gap-12 pr-12">
@@ -243,7 +250,7 @@ export default function DashboardTab({
       </div>
 
       {/* 3. RINGKASAN OPERASIONAL 3 KOLOM */}
-      <div className="p-4 pb-0 grid grid-cols-1 lg:grid-cols-3 gap-3 bg-sky-100">
+      <div className="p-4 pb-0 grid grid-cols-1 lg:grid-cols-3 gap-3 bg-sky-100 shrink-0">
         {/* KOLOM 1: WAITING LIST BARANG TERIMA */}
         <div className="bg-white rounded-xl border border-sky-200 shadow-xs p-4 flex flex-col justify-between">
           <div>
@@ -387,7 +394,7 @@ export default function DashboardTab({
       </div>
 
       {/* 4. PERFORMA LEAD TIME DISTRIBUSI */}
-      <div className="bg-sky-100 p-4 flex-1 flex flex-col min-h-0 justify-between gap-3">
+      <div className="bg-sky-100 p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-extrabold text-sm text-slate-900">
@@ -474,8 +481,8 @@ export default function DashboardTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center flex-1 min-h-0">
-          <div className="lg:col-span-5 flex items-center justify-center gap-6 bg-white rounded-xl border border-sky-200 shadow-xs p-3 h-full">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-5 flex items-center justify-center gap-6 bg-white rounded-xl border border-sky-200 shadow-xs p-3">
             <div className="relative w-36 h-36 shrink-0">
               <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90">
                 <circle
@@ -534,7 +541,7 @@ export default function DashboardTab({
             </div>
           </div>
 
-          <div className="lg:col-span-7 overflow-auto bg-white border border-sky-200 shadow-xs rounded-xl h-full">
+          <div className="lg:col-span-7 overflow-auto bg-white border border-sky-200 shadow-xs rounded-xl">
             <table className="w-full text-xs border-collapse">
               <thead className="bg-slate-900 text-white text-[11px]">
                 <tr>
@@ -574,7 +581,67 @@ export default function DashboardTab({
                 ))}
               </tbody>
             </table>
-          </div>          
+          </div>
+        </div>
+
+        {/* 5. PENGINGAT JADWAL ARMADA (PAJAK TAHUNAN, 5 TAHUNAN, KIR, SERVIS) */}
+        <div className="bg-white rounded-xl border border-sky-200 shadow-xs p-3.5 mt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div>
+              <h4 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5 uppercase tracking-wide">
+                <span>🚛</span> Pengingat Jadwal Armada
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                Pajak Tahunan, Pajak 5 Tahunan (STNK), KIR &amp; Servis Berkala (H-30 / Terlewat)
+              </p>
+            </div>
+            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200">
+              {armadaAlerts.length} Pengingat
+            </span>
+          </div>
+
+          {armadaAlerts.length === 0 ? (
+            <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 font-semibold">
+              ✅ Semua jadwal pajak, KIR, dan servis berkala armada dalam kondisi aman (&gt; 30 hari).
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+              {armadaAlerts.map((item, idx) => {
+                const sisa = Number(item.sisaHari ?? 0);
+                const isLate = sisa < 0;
+                const isUrgent = sisa >= 0 && sisa <= 7;
+                const cardClass = isLate
+                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                  : isUrgent
+                  ? 'bg-amber-50 text-amber-900 border-amber-200'
+                  : 'bg-sky-50 text-sky-900 border-sky-200';
+
+                return (
+                  <div
+                    key={`${item.nopol}-${item.jenis}-${idx}`}
+                    className={`rounded-lg border px-3 py-2 flex items-center justify-between gap-2 ${cardClass}`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-black tracking-wide truncate">
+                        {item.nopol} • {item.jenis}
+                      </p>
+                      <p className="text-[10px] font-semibold opacity-80 truncate">
+                        {activeCabang === 'ALL' && item.cabang ? `${item.cabang} • ` : ''}
+                        Jatuh tempo: {item.tanggal}
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-white/90 whitespace-nowrap shrink-0 shadow-2xs">
+                      {isLate
+                        ? `Lewat ${Math.abs(sisa)} hr`
+                        : sisa === 0
+                        ? 'Hari Ini'
+                        : `${sisa} hr lagi`}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>

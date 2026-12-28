@@ -642,9 +642,11 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
             }`}
           >
             <div className="flex items-center gap-2.5 overflow-hidden">
-              <span className="bg-amber-400 text-sky-950 font-black w-9 h-9 rounded-xl flex items-center justify-center text-sm shrink-0 shadow-sm">
-                B
-              </span>
+              <img
+                src="/icon.png"
+                alt="Logo BST Purwokerto"
+                className="w-9 h-9 object-contain rounded-xl bg-white p-0.5 shrink-0 shadow-sm"
+              />
               {sidebarOpen && (
                 <div className="leading-tight truncate">
                   <p className="font-black text-xs tracking-wide text-white">

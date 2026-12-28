@@ -286,10 +286,82 @@ export async function GET(req: Request) {
     const avgLeadTime =
       countLtValid > 0 ? Math.round((totalHariLt / countLtValid) * 10) / 10 : 0;
 
+    // 5. PENGINGAT JADWAL ARMADA (PAJAK TAHUNAN, 5 TAHUNAN, KIR, SERVIS)
+    const armadaAlerts: {
+      nopol: string;
+      cabang: string;
+      jenis: string;
+      tanggal: string;
+      sisaHari: number;
+      status: 'TERLEWAT' | 'MENDESAK' | 'SEGERA';
+    }[] = [];
+
+    let armadaTable = 'armada';
+    let armadaCols = await getTableCols('armada');
+    if (armadaCols.size === 0) {
+      armadaTable = 'master_armada';
+      armadaCols = await getTableCols('master_armada');
+    }
+
+    if (armadaCols.size > 0) {
+      const aNopol = pickCol(armadaCols, ['nopol', 'no_pol', 'plat'], "''");
+      const aCab = pickCol(armadaCols, ['cabang'], "''");
+      const aPajak1 = pickCol(armadaCols, ['tgl_pajak_tahunan', 'pajak_tahunan', 'jatuh_tempo_pajak'], 'NULL');
+      const aPajak5 = pickCol(armadaCols, ['tgl_pajak_5th', 'pajak_5_tahunan', 'tgl_stnk', 'stnk'], 'NULL');
+      const aKir = pickCol(armadaCols, ['tgl_kir', 'kir', 'jatuh_tempo_kir'], 'NULL');
+      const aServis = pickCol(armadaCols, ['tgl_servis_berkala', 'tgl_servis', 'servis_berikutnya', 'next_servis'], 'NULL');
+
+      const armadaRes = await db
+        .execute({
+          sql: `SELECT ${aNopol} AS nopol, ${aCab} AS cabang,
+                       ${aPajak1} AS tgl_pajak_tahunan,
+                       ${aPajak5} AS tgl_pajak_5th,
+                       ${aKir} AS tgl_kir,
+                       ${aServis} AS tgl_servis_berkala
+                FROM ${armadaTable}
+                ${cab === 'ALL' ? '' : `WHERE ${aCab} = ?`}`,
+          args: cabArgs,
+        })
+        .catch(() => ({ rows: [] }));
+
+      const todayMs = new Date(todayISO).getTime();
+
+      for (const a of armadaRes.rows) {
+        const cekList = [
+          { jenis: 'PAJAK TAHUNAN', tgl: a.tgl_pajak_tahunan },
+          { jenis: 'PAJAK 5 TAHUNAN', tgl: a.tgl_pajak_5th },
+          { jenis: 'KIR', tgl: a.tgl_kir },
+          { jenis: 'SERVIS BERKALA', tgl: a.tgl_servis_berkala },
+        ];
+
+        for (const c of cekList) {
+          if (!c.tgl) continue;
+          const tglStr = String(c.tgl).slice(0, 10);
+          const dueMs = new Date(tglStr).getTime();
+          if (Number.isNaN(dueMs)) continue;
+
+          const sisaHari = Math.round((dueMs - todayMs) / (1000 * 60 * 60 * 24));
+          if (sisaHari <= 30) {
+            armadaAlerts.push({
+              nopol: String(a.nopol || '-').toUpperCase(),
+              cabang: String(a.cabang || '').toUpperCase(),
+              jenis: c.jenis,
+              tanggal: tglStr,
+              sisaHari,
+              status: sisaHari < 0 ? 'TERLEWAT' : sisaHari <= 7 ? 'MENDESAK' : 'SEGERA',
+            });
+          }
+        }
+      }
+
+      armadaAlerts.sort((x, y) => x.sisaHari - y.sisaHari);
+    }
+
     return NextResponse.json({
       ok: true,
       todayISO,
       bulanISO,
+      armadaAlerts,
       kpi: {
         waitingResi,
         waitingColy,
