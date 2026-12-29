@@ -29,6 +29,9 @@ export async function GET(req: Request) {
       payrollRes,
       distribusiRes,
       tagihanBelumLunasRes,
+      cashFisikRes,
+      saldoAwalRes,
+      laporanBulananRes,
     ] = await Promise.all([
       db.execute({
         sql: `
@@ -133,7 +136,7 @@ export async function GET(req: Request) {
           ORDER BY tanggal ASC, cabang ASC
         `,
         args: [bulanLike],
-      }),      
+      }),
       db.execute({
         sql: `
           SELECT
@@ -188,6 +191,67 @@ export async function GET(req: Request) {
         `,
         args: [bulan],
       }).catch(() => ({ rows: [] })),
+      // TAB BARU: Cash Fisik (Opname Harian Kas Gudang)
+      db.execute({
+        sql: `
+          SELECT
+            tanggal,
+            cabang,
+            ROUND(nominal, 0) AS saldo_cash_fisik,
+            updated_by,
+            updated_at
+          FROM kas_saldo_aktual
+          WHERE tanggal LIKE ?
+          ORDER BY tanggal ASC, cabang ASC
+        `,
+        args: [bulanLike],
+      }).catch(() => ({ rows: [] })),
+      // TAB BARU: Saldo Awal Migrasi
+      db.execute({
+        sql: `
+          SELECT
+            tanggal,
+            cabang,
+            kategori,
+            ref_kode,
+            nama,
+            ROUND(nominal_cash, 0) AS nominal_cash,
+            ROUND(nominal_rekening, 0) AS nominal_rekening
+          FROM saldo_awal_migrasi
+          ORDER BY cabang ASC, kategori ASC
+        `,
+      }).catch(() => ({ rows: [] })),
+      // TAB BARU: Ringkasan Laporan Bulanan per Cabang
+      db.execute({
+        sql: `
+          WITH cabang_list AS (
+            SELECT cabang FROM manifes_terima WHERE tgl_masuk LIKE ?
+            UNION SELECT cabang FROM barang_kirim WHERE tgl_brg LIKE ?
+            UNION SELECT cabang FROM distribusi WHERE tanggal LIKE ?
+            UNION SELECT cabang FROM kas_gudang WHERE tanggal LIKE ?
+            UNION SELECT cabang_terkait AS cabang FROM kas_penampung WHERE tanggal LIKE ?
+            UNION SELECT cabang FROM gas_payroll_recap WHERE tgl_bayar LIKE ?
+          )
+          SELECT
+            ? AS bulan,
+            c.cabang,
+            COALESCE((SELECT ROUND(SUM(tunai + tujuan_nom + va), 0) FROM manifes_terima WHERE cabang = c.cabang AND tgl_masuk LIKE ?), 0) AS omset_terima,
+            COALESCE((SELECT ROUND(SUM(tunai + tujuan_nom + va), 0) FROM barang_kirim WHERE cabang = c.cabang AND tgl_brg LIKE ?), 0) AS omset_kirim,
+            COALESCE((SELECT ROUND(SUM(tujuan_nom), 0) FROM distribusi WHERE cabang = c.cabang AND tanggal LIKE ?), 0) AS total_distribusi,
+            COALESCE((SELECT ROUND(SUM(bbm), 0) FROM distribusi WHERE cabang = c.cabang AND tanggal LIKE ?), 0) AS total_bbm_dist,
+            COALESCE((SELECT ROUND(SUM(nominal), 0) FROM kas_gudang WHERE cabang = c.cabang AND tanggal LIKE ? AND UPPER(kategori) NOT IN ('SETOR_CASH', 'SETOR_TRANSFER', 'PELUNASAN_TAGIHAN')), 0) AS kas_keluar_gudang,
+            COALESCE((SELECT ROUND(SUM(nominal), 0) FROM kas_gudang WHERE cabang = c.cabang AND tanggal LIKE ? AND UPPER(kategori) IN ('SETOR_CASH', 'SETOR_TRANSFER')), 0) AS setor_ke_penampung,
+            COALESCE((SELECT ROUND(SUM(total_gaji_bersih), 0) FROM gas_payroll_recap WHERE cabang = c.cabang AND tgl_bayar LIKE ?), 0) AS total_payroll
+          FROM cabang_list c
+          WHERE c.cabang IS NOT NULL AND c.cabang <> ''
+          ORDER BY c.cabang ASC
+        `,
+        args: [
+          bulanLike, bulanLike, bulanLike, bulanLike, bulanLike, bulanLike,
+          bulan,
+          bulanLike, bulanLike, bulanLike, bulanLike, bulanLike, bulanLike, bulanLike,
+        ],
+      }).catch(() => ({ rows: [] })),
     ]);
 
     return NextResponse.json({
@@ -195,6 +259,9 @@ export async function GET(req: Request) {
       bulan,
       generatedAtWib: nowWib.replace('T', ' ').slice(0, 19),
       sheets: {
+        REKAP_LAPORAN_BULANAN: laporanBulananRes.rows,
+        REKAP_CASH_FISIK: cashFisikRes.rows,
+        REKAP_SALDO_AWAL: saldoAwalRes.rows,
         REKAP_TERIMA: terimaRes.rows,
         REKAP_KIRIM: kirimRes.rows,
         REKAP_DISTRIBUSI_LT: distribusiRes.rows,

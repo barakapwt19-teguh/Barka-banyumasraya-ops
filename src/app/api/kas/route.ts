@@ -17,6 +17,34 @@ async function ensureKasTables() {
   `);
 }
 
+function getYesterdayWibISO(): string {
+  const yesterdayMs = Date.now() + 7 * 3600 * 1000 - 24 * 3600 * 1000;
+  return new Date(yesterdayMs).toISOString().slice(0, 10);
+}
+
+async function checkCashFisikLock(cabang: string) {
+  const targetCab = String(cabang || '').trim().toUpperCase();
+  const yesterdayISO = getYesterdayWibISO();
+
+  if (!targetCab || targetCab === 'ALL') {
+    return { isLocked: false, missingDate: null, message: '' };
+  }
+
+  const cekRes = await db.execute({
+    sql: `SELECT nominal FROM kas_saldo_aktual WHERE UPPER(cabang) = ? AND tanggal = ? LIMIT 1`,
+    args: [targetCab, yesterdayISO],
+  });
+
+  const isFilled = cekRes.rows.length > 0;
+  return {
+    isLocked: !isFilled,
+    missingDate: isFilled ? null : yesterdayISO,
+    message: isFilled
+      ? ''
+      : `Input Kas Keluar dikunci: Saldo Cash Fisik cabang ${targetCab} tanggal ${formatDateID(yesterdayISO)} (${yesterdayISO}) belum diisi. Isi Cash Fisik terlebih dahulu agar akses otomatis terbuka.`,
+  };
+}
+
 async function getBarangKirimCols() {
   try {
     const info = await db.execute(`PRAGMA table_info(barang_kirim)`);
@@ -52,21 +80,30 @@ export async function GET(req: Request) {
     }
     const whereSql = `WHERE ${conditions.join(' AND ')}`;
 
-    // 1. Mutasi kas gudang (hanya pengeluaran & setoran; abaikan legacy PELUNASAN_TAGIHAN)
-    const kasRes = await db.execute({
-      sql: `SELECT * FROM kas_gudang ${whereSql}
-              AND UPPER(COALESCE(kategori, '')) <> 'PELUNASAN_TAGIHAN'
-            ORDER BY tanggal DESC, id DESC LIMIT 1000`,
-      args,
-    });
+    const [kasRes, distRes, lunasRes, saldoAktualRes, lockStatus] = await Promise.all([
+      db.execute({
+        sql: `SELECT * FROM kas_gudang ${whereSql}
+                AND UPPER(COALESCE(kategori, '')) <> 'PELUNASAN_TAGIHAN'
+              ORDER BY tanggal DESC, id DESC LIMIT 1000`,
+        args,
+      }),
+      db.execute({
+        sql: `SELECT cabang, tanggal, tujuan_nom, bayar, bbm, lb, lain_lain FROM distribusi ${whereSql}`,
+        args,
+      }),
+      db.execute({
+        sql: `SELECT cabang, tgl_lunas, nominal_bayar, metode_bayar FROM pelunasan_tagihan WHERE ${
+          cab !== 'ALL' ? 'cabang = ? AND ' : ''
+        }substr(tgl_lunas, 1, 7) = ?`,
+        args,
+      }),
+      db.execute({
+        sql: `SELECT tanggal, SUM(nominal) AS nominal FROM kas_saldo_aktual ${whereSql} GROUP BY tanggal`,
+        args,
+      }),
+      checkCashFisikLock(cab),
+    ]);
 
-    // 2. Data harian Distribusi pada bulan aktif
-    const distRes = await db.execute({
-      sql: `SELECT cabang, tanggal, tujuan_nom, bayar, bbm, lb, lain_lain FROM distribusi ${whereSql}`,
-      args,
-    });
-
-    // 3. Data harian Barang Kirim pada bulan aktif (berdasarkan tgl_barang)
     const bkCols = await getBarangKirimCols();
     let bkRows: any[] = [];
     if (bkCols) {
@@ -81,26 +118,12 @@ export async function GET(req: Request) {
       bkRows = krmRes.rows;
     }
 
-    // 4. Data harian Pelunasan Tagihan pada bulan aktif (berdasarkan tgl_lunas)
-    const lunasConds = ['substr(tgl_lunas, 1, 7) = ?'];
-    if (cab !== 'ALL') lunasConds.unshift('cabang = ?');
-    const lunasRes = await db.execute({
-      sql: `SELECT cabang, tgl_lunas, nominal_bayar, metode_bayar FROM pelunasan_tagihan WHERE ${lunasConds.join(' AND ')}`,
-      args,
-    });
-
-    // 5. Data Saldo Aktual Cash fisik per tanggal dari Turso
-    const saldoAktualRes = await db.execute({
-      sql: `SELECT tanggal, SUM(nominal) AS nominal FROM kas_saldo_aktual ${whereSql} GROUP BY tanggal`,
-      args,
-    });
     const saldoAktualMap: Record<string, number> = {};
     for (const r of saldoAktualRes.rows) {
       const tgl = String(r.tanggal || '').slice(0, 10);
       if (tgl) saldoAktualMap[tgl] = Number(r.nominal || 0);
     }
 
-    // 6. Saldo Awal Kas Gudang dari tabel saldo_awal_migrasi
     let saldoAwalCash = 0;
     let saldoAwalRekening = 0;
     try {
@@ -121,7 +144,6 @@ export async function GET(req: Request) {
       // Abaikan jika tabel saldo_awal_migrasi belum dibuat
     }
 
-    // Kerangka rekap tanggal 01 s/d akhir bulan
     const [yrStr, moStr] = bulan.split('-');
     const year = Number(yrStr);
     const month = Number(moStr);
@@ -138,7 +160,7 @@ export async function GET(req: Request) {
         totalSetoran: number;
         lokalanTunai: number;
         tagihanMasuk: number;
-        tagihanMasukTransfer: number; // <-- tambah ini
+        tagihanMasukTransfer: number;
         tagihanDistKirim: number;
         setorCash: number;
         setorTransfer: number;
@@ -157,7 +179,7 @@ export async function GET(req: Request) {
         totalSetoran: 0,
         lokalanTunai: 0,
         tagihanMasuk: 0,
-        tagihanMasukTransfer: 0, // <-- tambah ini
+        tagihanMasukTransfer: 0,
         tagihanDistKirim: 0,
         setorCash: 0,
         setorTransfer: 0,
@@ -168,7 +190,6 @@ export async function GET(req: Request) {
     let transferMasukAdminCabang = 0;
     let transferMasukOwnerPwt = 0;
 
-    // A. Akumulasi Distribusi
     for (const r of distRes.rows) {
       const rowCab = String(r.cabang || '').trim().toUpperCase();
       const isPwt = rowCab === 'PURWOKERTO';
@@ -198,7 +219,6 @@ export async function GET(req: Request) {
       }
     }
 
-    // B. Akumulasi Barang Kirim
     let tunaiBarangKirim = 0;
     for (const r of bkRows) {
       const rowCab = String(r.cabang || '').trim().toUpperCase();
@@ -221,7 +241,6 @@ export async function GET(req: Request) {
       }
     }
 
-    // C. Akumulasi Pelunasan Tagihan
     let tagihanMasukCash = 0;
     let tagihanMasukTransfer = 0;
     for (const r of lunasRes.rows) {
@@ -246,7 +265,6 @@ export async function GET(req: Request) {
       }
     }
 
-    // D. Akumulasi Mutasi Kas Keluar & Setoran
     let totalSetorCash = 0;
     let totalSetorTransferAdmin = 0;
     let totalBiayaOperasionalGajiKasbon = 0;
@@ -290,7 +308,7 @@ export async function GET(req: Request) {
         totalSetoran: acc.totalSetoran + d.totalSetoran,
         lokalanTunai: acc.lokalanTunai + d.lokalanTunai,
         tagihanMasuk: acc.tagihanMasuk + d.tagihanMasuk,
-        tagihanMasukTransfer: acc.tagihanMasukTransfer + d.tagihanMasukTransfer, // <-- tambah ini
+        tagihanMasukTransfer: acc.tagihanMasukTransfer + d.tagihanMasukTransfer,
         tagihanDistKirim: acc.tagihanDistKirim + d.tagihanDistKirim,
         setorCash: acc.setorCash + d.setorCash,
         setorTransfer: acc.setorTransfer + d.setorTransfer,
@@ -302,7 +320,7 @@ export async function GET(req: Request) {
         totalSetoran: 0,
         lokalanTunai: 0,
         tagihanMasuk: 0,
-        tagihanMasukTransfer: 0, // <-- tambah ini
+        tagihanMasukTransfer: 0,
         tagihanDistKirim: 0,
         setorCash: 0,
         setorTransfer: 0,
@@ -320,6 +338,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       ok: true,
       bulan,
+      lockStatus,
       summary: {
         saldoAwalCash,
         saldoAwalRekening,
@@ -360,7 +379,7 @@ export async function POST(req: Request) {
     const cab = resolveAllowedCabang(session, body.cabang);
     const targetCab = cab === 'ALL' ? 'PURWOKERTO' : cab;
 
-    // Aksi baru: Simpan / Hapus Saldo Aktual Cash fisik ke Turso
+    // Aksi 1: Simpan / Hapus Saldo Aktual Cash fisik (Otomatis membuka kunci jika kemarin diisi)
     if (action === 'SIMPAN_SALDO_AKTUAL') {
       const tanggal = normalizeDateISO(body.tanggal);
       if (!tanggal) {
@@ -370,7 +389,6 @@ export async function POST(req: Request) {
       const rawVal = String(body.nominal ?? '').trim();
       const nowWib = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
 
-      // Ambil nilai lama dulu untuk log sebelum-sesudah
       const oldRes = await db.execute({
         sql: `SELECT nominal FROM kas_saldo_aktual WHERE cabang = ? AND tanggal = ? LIMIT 1`,
         args: [targetCab, tanggal],
@@ -424,11 +442,28 @@ export async function POST(req: Request) {
       });
     }
 
+    // Aksi 2: Catat Kas Keluar / Setoran
     const tanggal = normalizeDateISO(body.tanggal);
     const kategori = String(body.kategori || 'OPERASIONAL').trim().toUpperCase();
     const jenis = kategori === 'SETOR_CASH' || kategori === 'SETOR_TRANSFER' ? 'SETOR' : 'KELUAR';
     const uraian = String(body.uraian || '').trim();
     const nominal = parseNum(body.nominal);
+
+    // CEK PENGUNCIAN: Hanya berlaku untuk KAS KELUAR (bukan SETOR)
+    if (jenis === 'KELUAR') {
+      const lockStatus = await checkCashFisikLock(targetCab);
+      if (lockStatus.isLocked) {
+        return NextResponse.json(
+          {
+            ok: false,
+            locked: true,
+            missingDate: lockStatus.missingDate,
+            error: lockStatus.message,
+          },
+          { status: 423 }
+        );
+      }
+    }
 
     if (!tanggal || !uraian || nominal <= 0) {
       return NextResponse.json(
