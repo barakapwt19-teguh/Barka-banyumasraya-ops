@@ -55,6 +55,7 @@ export async function GET(req: Request) {
       kasPenampungRes,
       waitingTerimaRes,
       tagihanRes,
+      saldoAwalSetoranRes,
     ] = await Promise.all([
       // 1a. Distribusi + join manifes (sama persis dengan /api/laporan)
       db.execute({
@@ -137,6 +138,15 @@ export async function GET(req: Request) {
               GROUP BY UPPER(m.cabang)
               ORDER BY UPPER(m.cabang) ASC`,
       }),
+      // Estimasi Setoran 4 Hari Terakhir dari saldo_awal_migrasi
+      db
+        .execute({
+          sql: `SELECT UPPER(cabang) AS cabang, substr(tanggal, 1, 10) AS tanggal, ROUND(COALESCE(nominal_cash, 0), 0) AS nominal_cash
+                FROM saldo_awal_migrasi
+                WHERE UPPER(kategori) = 'SETORAN_4HARI' AND substr(tanggal, 1, 7) = ?`,
+          args: [bulan],
+        })
+        .catch(() => ({ rows: [] })),
       // 4. Total Tagihan Belum Lunas per Cabang (Distribusi + Barang Kirim + Saldo Awal)
       db
         .execute({
@@ -242,14 +252,21 @@ export async function GET(req: Request) {
       const bayar = String(r.bayar || '').toUpperCase();
       const bbm = Number(r.bbm || 0);
       const lb = Number(r.lb || 0);
-      const lain = Number(r.lain_lain || 0);
-
+      const lain = Number(r.lain_lain || 0);    
+      
       let feeT = 0;
       let lt = 1;
       if (tglMasuk) {
         lt = hitungLeadTimeHari(tglMasuk, tglKirim);
         feeT = hitungFeeBarangTerima(kg, m3, lt, String(r.no_resi || ''));
       }
+      const lh = getOrInitLapHarian(c, tglKirim);
+      lh.terima_tunai += tunai;
+      lh.terima_tujuan += tujuan;
+      lh.terima_va += va;
+      lh.terima_total += tunai + tujuan + va;
+      lh.fee_terima += feeT;
+      lh.kewajiban_setor += tujuan - feeT;
 
       const lunas = bayar === 'LUNAS' ? tujuan : 0;
       const netSetoran = lunas - bbm + lb + lain;
@@ -290,6 +307,13 @@ export async function GET(req: Request) {
       const va = Number(r.va || 0);
       const bayar = String(r.bayar || 'LUNAS').toUpperCase();
       const feeK = hitungFeeBarangKirim(kg, m3);
+      const lh = getOrInitLapHarian(c, tgl);
+      lh.kirim_tunai += tunai;
+      lh.kirim_tujuan += tujuan;
+      lh.kirim_va += va;
+      lh.kirim_total += tunai + tujuan + va;
+      lh.fee_kirim += feeK;
+      lh.kewajiban_setor += tunai - feeK;
 
       if (rekapMap[c]) {
         const row = rekapMap[c];
@@ -319,6 +343,10 @@ export async function GET(req: Request) {
         rekapMap[c].penyesuaian_nominal += nom;
         rekapMap[c].kewajiban_setor += nom;
       }
+      const tgl = String(r.tanggal || '').slice(0, 10);
+      const lh = getOrInitLapHarian(c, tgl);
+      lh.penyesuaian_nominal += nom;
+      lh.kewajiban_setor += nom;
     });
 
     // D. Kas Gudang (Setor Cash, Setor Transfer, Pengeluaran)
@@ -366,8 +394,11 @@ export async function GET(req: Request) {
     kasPenampungRes.rows.forEach((r) => {
       if (String(r.kategori || '').toUpperCase() === 'SETOR_PUSAT') {
         const cabTerkait = String(r.cabang || 'ALL').toUpperCase();
-        if (rekapMap[cabTerkait]) {
-          rekapMap[cabTerkait].setor_transfer += Number(r.nominal || 0);
+        const tgl = String(r.tanggal || '').slice(0, 10);
+        const nom = Number(r.nominal || 0);
+        if (rekapMap[cabTerkait]) rekapMap[cabTerkait].setor_transfer += nom;
+        if (cabTerkait !== 'ALL') {
+          getOrInitLapHarian(cabTerkait, tgl).setor_pusat_transfer += nom;
         }
       }
     });
@@ -415,6 +446,60 @@ export async function GET(req: Request) {
       };
     });
 
+    const laporanHarianMap: Record<string, any> = {};
+    const getOrInitLapHarian = (cab: string, tgl: string) => {
+      const key = `${cab}|${tgl}`;
+      if (!laporanHarianMap[key]) {
+        laporanHarianMap[key] = {
+          cabang: cab,
+          tanggal: tgl,
+          terima_tunai: 0,
+          terima_tujuan: 0,
+          terima_va: 0,
+          terima_total: 0,
+          kirim_tunai: 0,
+          kirim_tujuan: 0,
+          kirim_va: 0,
+          kirim_total: 0,
+          fee_terima: 0,
+          fee_kirim: 0,
+          penyesuaian_nominal: 0,
+          kewajiban_setor: 0,
+          estimasi_setor_h4: 0,
+          setor_pusat_transfer: 0,
+        };
+      }
+      return laporanHarianMap[key];
+    };
+
+    for (const c of cabList) {
+      for (let d = 1; d <= daysInMonth; d++) {
+        getOrInitLapHarian(c, `${bulan}-${String(d).padStart(2, '0')}`);
+      }
+    }
+
+    const laporanHarian: any[] = [];
+    for (const c of cabList) {
+      const rowsCab = Object.values(laporanHarianMap)
+        .filter((x: any) => x.cabang === c)
+        .sort((a: any, b: any) => a.tanggal.localeCompare(b.tanggal));
+
+      for (let i = 0; i < rowsCab.length; i++) {
+        if (i >= 4) {
+          rowsCab[i].estimasi_setor_h4 = Math.round(rowsCab[i - 4].kewajiban_setor);
+        }
+      }
+
+      for (const sa of saldoAwalSetoranRes.rows) {
+        if (String(sa.cabang || '') === c) {
+          const target = rowsCab.find((x: any) => x.tanggal === String(sa.tanggal || ''));
+          if (target) target.estimasi_setor_h4 += Number(sa.nominal_cash || 0);
+        }
+      }
+
+      laporanHarian.push(...rowsCab);
+    }
+
     const kasGudangHarian = Object.values(kasHarianMap).sort((a, b) =>
       a.cabang === b.cabang ? a.tanggal.localeCompare(b.tanggal) : a.cabang.localeCompare(b.cabang)
     );
@@ -429,6 +514,7 @@ export async function GET(req: Request) {
         REKAP_KAS_GUDANG_HARIAN: kasGudangHarian,
         REKAP_TAGIHAN_CABANG: tagihanRes.rows,
         REKAP_KAS_PENAMPUNG: kasPenampungRes.rows,
+        REKAP_LAPORAN_HARIAN: laporanHarian,
       },
     });
   } catch (err: unknown) {
