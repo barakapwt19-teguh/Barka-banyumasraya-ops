@@ -19,6 +19,7 @@ async function ensurePenampungTable() {
       cabang_terkait TEXT DEFAULT 'ALL',
       jenis TEXT NOT NULL,
       kategori TEXT NOT NULL,
+      metode TEXT DEFAULT 'TRANSFER',
       uraian TEXT NOT NULL,
       nominal REAL NOT NULL DEFAULT 0,
       admin TEXT DEFAULT '',
@@ -32,6 +33,11 @@ async function ensurePenampungTable() {
   if (!cols.has('external_ref')) {
     try {
       await db.execute(`ALTER TABLE kas_penampung ADD COLUMN external_ref TEXT DEFAULT NULL`);
+    } catch {}
+  }
+  if (!cols.has('metode')) {
+    try {
+      await db.execute(`ALTER TABLE kas_penampung ADD COLUMN metode TEXT DEFAULT 'TRANSFER'`);
     } catch {}
   }
   try {
@@ -75,7 +81,7 @@ export async function GET(req: Request) {
   const rawBulan = String(searchParams.get('bulan') || '').trim();
   const bulan = /^\d{4}-\d{2}$/.test(rawBulan) ? rawBulan : todayWib.slice(0, 7);
 
-  // 1. Setoran cabang masuk ke penampung (SETOR_CASH & SETOR_TRANSFER dari kas_gudang)
+  // 1. Setoran cabang masuk ke penampung
   const setorCabRes = await db.execute({
     sql: `SELECT id, cabang, tanggal, kategori, uraian, nominal, admin
           FROM kas_gudang
@@ -85,7 +91,7 @@ export async function GET(req: Request) {
     args: [bulan],
   });
 
-  // 2. Mutasi Kas Penampung (MASUK_LAIN, SETOR_PUSAT, SETOR_TUNAI_BANK, PENGELUARAN_NON_GUDANG)
+  // 2. Mutasi Kas Penampung
   const penampungRes = await db.execute({
     sql: `SELECT * FROM kas_penampung
           WHERE substr(tanggal, 1, 7) = ?
@@ -93,7 +99,7 @@ export async function GET(req: Request) {
     args: [bulan],
   });
 
-  // 3. Hitung Kewajiban Setor Pusat bulan ini + Estimasi Jatuh Tempo H+4
+  // 3. Kewajiban Setor Pusat bulan ini + Estimasi Jatuh Tempo H+4
   const distRes = await db.execute({
     sql: `SELECT d.cabang, d.tanggal, d.no_resi, d.tujuan_nom, m.tgl_masuk, m.kg, m.m3, m.tujuan_nom AS m_tujuan
           FROM distribusi d
@@ -102,7 +108,7 @@ export async function GET(req: Request) {
     args: [bulan],
   });
 
-  // 4. Saldo Awal Kas Penampung & Kewajiban Setoran 4 Hari Terakhir dari saldo_awal_migrasi
+  // 4. Saldo Awal Kas Penampung & Kewajiban Setoran 4 Hari Terakhir
   let saldoAwalCash = 0;
   let saldoAwalRekening = 0;
   let saldoAwalSetoran4Hari = 0;
@@ -137,7 +143,6 @@ export async function GET(req: Request) {
     krmRows = krmRes.rows;
   }
 
-  // Rekap setoran per cabang ke penampung
   const cabangSetorMap: Record<
     string,
     { cabang: string; setorCash: number; setorTransfer: number; totalMasuk: number }
@@ -176,28 +181,32 @@ export async function GET(req: Request) {
     };
   });
 
-  // Hitung mutasi kas penampung
-  let totalMasukLainPenampung = 0;
+  // Hitung mutasi kas penampung (memisahkan CASH vs TRANSFER)
+  let totalMasukLainCash = 0;
+  let totalMasukLainTransfer = 0;
+  let totalKeluarCash = 0;
+  let totalKeluarTransfer = 0;
   let totalSetorPusat = 0;
   let totalSetorBank = 0;
-  let totalKeluarNonGudang = 0;
-  const setorPusatByTgl: Record<string, number> = {};
 
   const mutasiPenampungRows = penampungRes.rows.map((r) => {
     const tgl = String(r.tanggal || '').slice(0, 10);
     const jenis = String(r.jenis || 'KELUAR').toUpperCase();
     const kat = String(r.kategori || '').toUpperCase();
+    const rawMetode = String(r.metode || '').toUpperCase();
+    const metode = rawMetode === 'CASH' ? 'CASH' : 'TRANSFER';
     const nom = Number(r.nominal || 0);
 
     if (kat === 'SETOR_TUNAI_BANK') {
       totalSetorBank += nom;
     } else if (jenis === 'MASUK') {
-      totalMasukLainPenampung += nom;
+      if (metode === 'CASH') totalMasukLainCash += nom;
+      else totalMasukLainTransfer += nom;
     } else if (kat === 'SETOR_PUSAT') {
       totalSetorPusat += nom;
-      setorPusatByTgl[tgl] = (setorPusatByTgl[tgl] || 0) + nom;
     } else {
-      totalKeluarNonGudang += nom;
+      if (metode === 'CASH') totalKeluarCash += nom;
+      else totalKeluarTransfer += nom;
     }
 
     return {
@@ -207,12 +216,16 @@ export async function GET(req: Request) {
       cabangTerkait: String(r.cabang_terkait || 'ALL'),
       jenis,
       kategori: kat,
+      metode: kat === 'SETOR_TUNAI_BANK' ? 'CASH' : metode,
       uraian: String(r.uraian || ''),
       nominal: nom,
       admin: String(r.admin || ''),
       externalRef: String(r.external_ref || ''),
     };
   });
+
+  const totalMasukLainPenampung = totalMasukLainCash + totalMasukLainTransfer;
+  const totalKeluarNonGudang = totalKeluarCash + totalKeluarTransfer;
 
   // Pengelompokan kewajiban per (TANGGAL JATUH TEMPO H+4 + CABANG)
   let totalKewajibanBulanIni = 0;
@@ -272,7 +285,6 @@ export async function GET(req: Request) {
     pushKewajiban(cab, tgl, tunai - feeK);
   }
 
-  // Hitung setoran pusat yang sudah masuk per (TANGGAL + CABANG)
   const setorPusatByTglCab: Record<string, number> = {};
   for (const m of mutasiPenampungRows) {
     if (m.kategori === 'SETOR_PUSAT') {
@@ -303,21 +315,29 @@ export async function GET(req: Request) {
     };
   });
 
-  // Perhitungan Saldo Cash, Saldo Rekening & Total Saldo
+  // Perhitungan Saldo Cash & Rekening (memisahkan CASH vs TRANSFER)
   const totalDanaMasukPenampung =
     saldoAwalCash +
     saldoAwalRekening +
     totalSetorCashCabang +
     totalSetorTransferCabang +
     totalMasukLainPenampung;
-  const saldoCash = saldoAwalCash + totalSetorCashCabang - totalSetorBank;
+
+  const saldoCash =
+    saldoAwalCash +
+    totalSetorCashCabang +
+    totalMasukLainCash -
+    totalSetorBank -
+    totalKeluarCash;
+
   const saldoRekening =
     saldoAwalRekening +
     totalSetorTransferCabang +
-    totalMasukLainPenampung +
+    totalMasukLainTransfer +
     totalSetorBank -
     totalSetorPusat -
-    totalKeluarNonGudang;
+    totalKeluarTransfer;
+
   const totalSaldo = saldoCash + saldoRekening;
   const sisaKewajibanJatuhTempoH4 = Math.max(
     0,
@@ -333,10 +353,14 @@ export async function GET(req: Request) {
       saldoAwalSetoran4Hari,
       totalSetorCashCabang,
       totalSetorTransferCabang,
+      totalMasukLainCash,
+      totalMasukLainTransfer,
       totalMasukLainPenampung,
       totalDanaMasukPenampung,
       totalSetorBank,
       totalSetorPusat,
+      totalKeluarCash,
+      totalKeluarTransfer,
       totalKeluarNonGudang,
       saldoCash,
       saldoRekening,
@@ -369,6 +393,15 @@ export async function POST(req: Request) {
     const cabangTerkait = String(body.cabangTerkait || 'ALL').trim().toUpperCase();
     const kategori = String(body.kategori || 'SETOR_PUSAT').trim().toUpperCase();
     const jenis = kategori === 'MASUK_LAIN' ? 'MASUK' : 'KELUAR';
+    const rawMetode = String(body.metode || '').trim().toUpperCase();
+    const metode =
+      kategori === 'SETOR_TUNAI_BANK'
+        ? 'CASH'
+        : kategori === 'SETOR_PUSAT'
+        ? 'TRANSFER'
+        : rawMetode === 'CASH'
+        ? 'CASH'
+        : 'TRANSFER';
     const uraian = String(body.uraian || '').trim();
     const nominal = parseNum(body.nominal);
 
@@ -383,9 +416,9 @@ export async function POST(req: Request) {
 
     const insertRes = await db.execute({
       sql: `INSERT INTO kas_penampung
-            (tanggal, cabang_terkait, jenis, kategori, uraian, nominal, admin, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      args: [tanggal, cabangTerkait, jenis, kategori, uraian, nominal, session.nama, nowWib],
+            (tanggal, cabang_terkait, jenis, kategori, metode, uraian, nominal, admin, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [tanggal, cabangTerkait, jenis, kategori, metode, uraian, nominal, session.nama, nowWib],
     });
 
     await logAudit({
@@ -393,8 +426,8 @@ export async function POST(req: Request) {
       modul: 'PENAMPUNG',
       aksi: 'TAMBAH',
       targetId: insertRes.lastInsertRowid ? String(insertRes.lastInsertRowid) : null,
-      ringkasan: `${kategori} (${cabangTerkait}) — ${uraian} Rp ${nominal.toLocaleString('id-ID')}`,
-      dataBaru: { tanggal, cabangTerkait, jenis, kategori, uraian, nominal },
+      ringkasan: `${kategori} [${metode}] (${cabangTerkait}) — ${uraian} Rp ${nominal.toLocaleString('id-ID')}`,
+      dataBaru: { tanggal, cabangTerkait, jenis, kategori, metode, uraian, nominal },
       ipAddress: getClientIp(req),
     });
 
@@ -405,7 +438,7 @@ export async function POST(req: Request) {
           ? 'Setoran ke Pusat (Transfer) berhasil dicatat.'
           : kategori === 'SETOR_TUNAI_BANK'
           ? 'Setor Tunai ke Bank berhasil dicatat.'
-          : 'Mutasi Kas Penampung berhasil disimpan.',
+          : `Mutasi Kas Penampung (${metode}) berhasil disimpan.`,
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Gagal menyimpan mutasi penampung';
@@ -426,7 +459,7 @@ export async function DELETE(req: Request) {
     if (!id) return NextResponse.json({ ok: false, error: 'ID tidak valid.' }, { status: 400 });
 
     const existingRes = await db.execute({
-      sql: `SELECT id, tanggal, cabang_terkait, jenis, kategori, uraian, nominal, admin
+      sql: `SELECT id, tanggal, cabang_terkait, jenis, kategori, metode, uraian, nominal, admin
             FROM kas_penampung WHERE id = ? LIMIT 1`,
       args: [id],
     });
@@ -440,12 +473,13 @@ export async function DELETE(req: Request) {
         modul: 'PENAMPUNG',
         aksi: 'HAPUS',
         targetId: String(id),
-        ringkasan: `Hapus ${String(oldRow.kategori)} (${String(oldRow.cabang_terkait)}) — ${String(oldRow.uraian)} Rp ${Number(oldRow.nominal || 0).toLocaleString('id-ID')}`,
+        ringkasan: `Hapus ${String(oldRow.kategori)} [${String(oldRow.metode || 'TRANSFER')}] (${String(oldRow.cabang_terkait)}) — ${String(oldRow.uraian)} Rp ${Number(oldRow.nominal || 0).toLocaleString('id-ID')}`,
         dataLama: {
           tanggal: oldRow.tanggal,
           cabangTerkait: oldRow.cabang_terkait,
           jenis: oldRow.jenis,
           kategori: oldRow.kategori,
+          metode: oldRow.metode,
           uraian: oldRow.uraian,
           nominal: Number(oldRow.nominal || 0),
         },

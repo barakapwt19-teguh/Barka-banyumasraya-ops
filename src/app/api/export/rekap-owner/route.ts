@@ -128,7 +128,7 @@ export async function GET(req: Request) {
         .catch(() => ({ rows: [] })),
       // 5. Kas Penampung (seluruh komponen)
       db.execute({
-        sql: `SELECT tanggal, UPPER(cabang_terkait) AS cabang, jenis, kategori, uraian, ROUND(nominal, 0) AS nominal, admin
+        sql: `SELECT tanggal, UPPER(cabang_terkait) AS cabang, jenis, kategori, COALESCE(UPPER(metode), 'TRANSFER') AS metode, uraian, ROUND(nominal, 0) AS nominal, admin
               FROM kas_penampung
               WHERE tanggal LIKE ?
               ORDER BY tanggal ASC, id ASC`,
