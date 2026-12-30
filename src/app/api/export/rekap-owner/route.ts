@@ -1,6 +1,15 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
+const CABANG_LIST = [
+  'PURWOKERTO',
+  'BANYUMAS SELATAN',
+  'CILACAP',
+  'PURBALINGGA',
+  'BANJARNEGARA',
+  'KEBUMEN',
+];
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const token = searchParams.get('token') || '';
@@ -13,7 +22,6 @@ export async function GET(req: Request) {
     );
   }
 
-  // Default bulan berjalan (WIB) format YYYY-MM
   const nowWib = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
   const bulan = (searchParams.get('bulan') || nowWib.slice(0, 7)).trim();
   const bulanLike = `${bulan}%`;
@@ -21,78 +29,128 @@ export async function GET(req: Request) {
   try {
     const [
       terimaRes,
+      belumTerkirimRes,
       kirimRes,
+      distRes,
       kasGudangRes,
+      lunasRes,
+      saldoAktualRes,
       kasPenampungRes,
       tagihanRes,
-      armadaRes,
       payrollRes,
-      distribusiRes,
-      tagihanBelumLunasRes,
-      cashFisikRes,
-      saldoAwalRes,
-      laporanBulananRes,
     ] = await Promise.all([
+      // 1a. Terima Bulan Ini per Cabang
       db.execute({
         sql: `
           SELECT
-            tgl_masuk AS tanggal,
-            cabang,
-            COUNT(*) AS total_resi,
-            ROUND(SUM(coly), 2) AS total_coly,
-            ROUND(SUM(kg), 2) AS total_kg,
-            ROUND(SUM(m3), 3) AS total_m3,
-            ROUND(SUM(tunai), 0) AS omset_tunai,
-            ROUND(SUM(tujuan_nom), 0) AS omset_tujuan,
-            ROUND(SUM(va), 0) AS omset_va,
-            ROUND(SUM(tunai + tujuan_nom + va), 0) AS omset_total
+            UPPER(cabang) AS cabang,
+            COUNT(*) AS resi_terima,
+            ROUND(SUM(coly), 2) AS coly_terima,
+            ROUND(SUM(kg), 2) AS kg_terima,
+            ROUND(SUM(m3), 3) AS m3_terima,
+            ROUND(SUM(tunai), 0) AS terima_tunai,
+            ROUND(SUM(tujuan_nom), 0) AS terima_tujuan,
+            ROUND(SUM(va), 0) AS terima_va,
+            ROUND(SUM(tunai + tujuan_nom + va), 0) AS omset_terima
           FROM manifes_terima
           WHERE tgl_masuk LIKE ?
-          GROUP BY tgl_masuk, cabang
-          ORDER BY tgl_masuk ASC, cabang ASC
+          GROUP BY UPPER(cabang)
         `,
         args: [bulanLike],
       }),
+      // 1b. Total Barang Terima yang BELUM TERKIRIM (Waiting List) per Cabang
       db.execute({
         sql: `
           SELECT
-            tgl_brg AS tanggal,
-            cabang,
-            COUNT(*) AS total_resi,
-            ROUND(SUM(kg), 2) AS total_kg,
-            ROUND(SUM(m3), 3) AS total_m3,
-            ROUND(SUM(tunai), 0) AS omset_tunai,
-            ROUND(SUM(tujuan_nom), 0) AS omset_tujuan,
-            ROUND(SUM(va), 0) AS omset_va,
-            ROUND(SUM(tunai + tujuan_nom + va), 0) AS omset_total
+            UPPER(m.cabang) AS cabang,
+            COUNT(*) AS waiting_resi,
+            ROUND(SUM(m.coly), 2) AS waiting_coly,
+            ROUND(SUM(m.kg), 2) AS waiting_kg,
+            ROUND(SUM(m.m3), 3) AS waiting_m3,
+            ROUND(SUM(m.tunai + m.tujuan_nom + m.va), 0) AS waiting_nominal
+          FROM manifes_terima m
+          LEFT JOIN distribusi d ON m.no_resi = d.no_resi
+          WHERE d.no_resi IS NULL
+          GROUP BY UPPER(m.cabang)
+        `,
+      }),
+      // 1c. Barang Kirim Bulan Ini per Cabang
+      db.execute({
+        sql: `
+          SELECT
+            UPPER(cabang) AS cabang,
+            COUNT(*) AS resi_kirim,
+            ROUND(SUM(tunai), 0) AS kirim_tunai,
+            ROUND(SUM(tujuan_nom), 0) AS kirim_tujuan,
+            ROUND(SUM(va), 0) AS kirim_va,
+            ROUND(SUM(tunai + tujuan_nom + va), 0) AS omset_kirim
           FROM barang_kirim
           WHERE tgl_brg LIKE ?
-          GROUP BY tgl_brg, cabang
-          ORDER BY tgl_brg ASC, cabang ASC
+          GROUP BY UPPER(cabang)
         `,
         args: [bulanLike],
       }),
+      // 1d & 2a. Distribusi Bulan Ini (per tanggal & cabang)
       db.execute({
         sql: `
           SELECT
-            tanggal,
-            cabang,
-            jenis,
-            kategori,
-            ROUND(SUM(nominal), 0) AS total_nominal,
-            COUNT(*) AS jumlah_transaksi
+            UPPER(cabang) AS cabang,
+            substr(tanggal, 1, 10) AS tanggal,
+            UPPER(COALESCE(bayar, '')) AS bayar,
+            ROUND(COALESCE(tujuan_nom, 0), 0) AS tujuan_nom,
+            ROUND(COALESCE(bbm, 0), 0) AS bbm,
+            ROUND(COALESCE(lb, 0), 0) AS lb,
+            ROUND(COALESCE(lain_lain, 0), 0) AS lain_lain
+          FROM distribusi
+          WHERE tanggal LIKE ?
+        `,
+        args: [bulanLike],
+      }),
+      // 2b. Mutasi Kas Gudang Bulan Ini
+      db.execute({
+        sql: `
+          SELECT
+            UPPER(cabang) AS cabang,
+            substr(tanggal, 1, 10) AS tanggal,
+            UPPER(COALESCE(kategori, '')) AS kategori,
+            ROUND(COALESCE(nominal, 0), 0) AS nominal
           FROM kas_gudang
           WHERE tanggal LIKE ?
-          GROUP BY tanggal, cabang, jenis, kategori
-          ORDER BY tanggal ASC, cabang ASC, jenis ASC, kategori ASC
+            AND UPPER(COALESCE(kategori, '')) <> 'PELUNASAN_TAGIHAN'
         `,
         args: [bulanLike],
       }),
+      // 2c. Pelunasan Tagihan Bulan Ini
+      db.execute({
+        sql: `
+          SELECT
+            UPPER(cabang) AS cabang,
+            substr(tgl_lunas, 1, 10) AS tanggal,
+            UPPER(COALESCE(metode_bayar, 'TUNAI')) AS metode_bayar,
+            ROUND(COALESCE(nominal_bayar, 0), 0) AS nominal_bayar
+          FROM pelunasan_tagihan
+          WHERE tgl_lunas LIKE ?
+        `,
+        args: [bulanLike],
+      }),
+      // 2d. Saldo Aktual Cash Fisik Harian
+      db.execute({
+        sql: `
+          SELECT
+            UPPER(cabang) AS cabang,
+            substr(tanggal, 1, 10) AS tanggal,
+            ROUND(COALESCE(nominal, 0), 0) AS cash_fisik
+          FROM kas_saldo_aktual
+          WHERE tanggal LIKE ?
+        `,
+        args: [bulanLike],
+      }).catch(() => ({ rows: [] })),
+      // 4. Kas Penampung (seluruh komponen)
       db.execute({
         sql: `
           SELECT
             tanggal,
-            cabang_terkait AS cabang,
+            UPPER(cabang_terkait) AS cabang,
             jenis,
             kategori,
             uraian,
@@ -104,173 +162,189 @@ export async function GET(req: Request) {
         `,
         args: [bulanLike],
       }),
+      // 3. Total Tagihan Belum Lunas per Cabang
       db.execute({
         sql: `
-          SELECT
-            tgl_lunas AS tanggal,
-            cabang,
-            sumber,
-            metode_bayar,
-            COUNT(*) AS jumlah_resi,
-            ROUND(SUM(nominal_tagihan), 0) AS total_tagihan,
-            ROUND(SUM(nominal_bayar), 0) AS total_bayar
-          FROM pelunasan_tagihan
-          WHERE tgl_lunas LIKE ?
-          GROUP BY tgl_lunas, cabang, sumber, metode_bayar
-          ORDER BY tgl_lunas ASC, cabang ASC
-        `,
-        args: [bulanLike],
-      }),
-      db.execute({
-        sql: `
-          SELECT
-            tanggal,
-            cabang,
-            nopol,
-            kategori,
-            sumber_dana,
-            ROUND(SUM(nominal), 0) AS total_biaya
-          FROM armada_maintenance
-          WHERE tanggal LIKE ?
-          GROUP BY tanggal, cabang, nopol, kategori, sumber_dana
-          ORDER BY tanggal ASC, cabang ASC
-        `,
-        args: [bulanLike],
-      }),
-      db.execute({
-        sql: `
-          SELECT
-            tgl_bayar,
-            periode_label,
-            cabang,
-            lokasi_bayar,
-            total_karyawan,
-            ROUND(total_gaji_kotor, 0) AS total_gaji_kotor,
-            ROUND(total_potongan_kasbon, 0) AS total_potongan_kasbon,
-            ROUND(total_gaji_bersih, 0) AS total_gaji_bersih
-          FROM gas_payroll_recap
-          WHERE tgl_bayar LIKE ?
-          ORDER BY tgl_bayar ASC, cabang ASC
-        `,
-        args: [bulanLike],
-      }),
-      db.execute({
-        sql: `
-          SELECT
-            tanggal,
-            cabang,
-            COUNT(*) AS total_resi,
-            ROUND(SUM(koli), 2) AS total_koli,
-            ROUND(SUM(tunai), 0) AS tunai,
-            ROUND(SUM(tujuan_nom), 0) AS tujuan_nom,
-            ROUND(SUM(va), 0) AS va,
-            ROUND(SUM(bbm), 0) AS total_bbm,
-            ROUND(SUM(lb), 0) AS total_lb,
-            ROUND(SUM(lain_lain), 0) AS total_lain,
-            SUM(CASE WHEN lead_time <= 1 THEN 1 ELSE 0 END) AS lt_1_hari,
-            SUM(CASE WHEN lead_time = 2 THEN 1 ELSE 0 END) AS lt_2_hari,
-            SUM(CASE WHEN lead_time = 3 THEN 1 ELSE 0 END) AS lt_3_hari,
-            SUM(CASE WHEN lead_time >= 4 THEN 1 ELSE 0 END) AS lt_4_plus
-          FROM distribusi
-          WHERE tanggal LIKE ?
-          GROUP BY tanggal, cabang
-          ORDER BY tanggal ASC, cabang ASC
-        `,
-        args: [bulanLike],
-      }),
-      db.execute({
-        sql: `
-          SELECT cabang, tanggal, no_resi, penerima AS customer, ROUND(tujuan_nom, 0) AS nominal, 'DISTRIBUSI' AS sumber
-          FROM distribusi
-          WHERE UPPER(bayar) = 'TAGIHAN' AND substr(tanggal, 1, 7) = ?
-          UNION ALL
-          SELECT cabang, tanggal, ref_kode AS no_resi, nama AS customer, ROUND(nominal_cash, 0) AS nominal, kategori AS sumber
-          FROM saldo_awal_migrasi
-          WHERE UPPER(kategori) IN ('TAGIHAN_DISTRIBUSI', 'TAGIHAN_KIRIM')
-          ORDER BY tanggal ASC, cabang ASC
+          SELECT cabang, ROUND(SUM(nominal), 0) AS total_tagihan, COUNT(*) AS jumlah_item
+          FROM (
+            SELECT UPPER(cabang) AS cabang, tujuan_nom AS nominal
+            FROM distribusi
+            WHERE UPPER(bayar) = 'TAGIHAN' AND substr(tanggal, 1, 7) = ?
+            UNION ALL
+            SELECT UPPER(cabang) AS cabang, nominal_cash AS nominal
+            FROM saldo_awal_migrasi
+            WHERE UPPER(kategori) IN ('TAGIHAN_DISTRIBUSI', 'TAGIHAN_KIRIM')
+          )
+          GROUP BY cabang
+          ORDER BY cabang ASC
         `,
         args: [bulan],
       }).catch(() => ({ rows: [] })),
-      // TAB BARU: Cash Fisik (Opname Harian Kas Gudang)
+      // 1e. Payroll Bulan Ini per Cabang
       db.execute({
         sql: `
           SELECT
-            tanggal,
-            cabang,
-            ROUND(nominal, 0) AS saldo_cash_fisik,
-            updated_by,
-            updated_at
-          FROM kas_saldo_aktual
-          WHERE tanggal LIKE ?
-          ORDER BY tanggal ASC, cabang ASC
+            UPPER(cabang) AS cabang,
+            ROUND(SUM(total_gaji_bersih), 0) AS total_payroll
+          FROM gas_payroll_recap
+          WHERE tgl_bayar LIKE ?
+          GROUP BY UPPER(cabang)
         `,
         args: [bulanLike],
       }).catch(() => ({ rows: [] })),
-      // TAB BARU: Saldo Awal Migrasi
-      db.execute({
-        sql: `
-          SELECT
-            tanggal,
-            cabang,
-            kategori,
-            ref_kode,
-            nama,
-            ROUND(nominal_cash, 0) AS nominal_cash,
-            ROUND(nominal_rekening, 0) AS nominal_rekening
-          FROM saldo_awal_migrasi
-          ORDER BY cabang ASC, kategori ASC
-        `,
-      }).catch(() => ({ rows: [] })),
-      // TAB BARU: Ringkasan Laporan Bulanan per Cabang
-      db.execute({
-        sql: `
-          WITH cabang_list AS (
-            SELECT cabang FROM manifes_terima WHERE tgl_masuk LIKE ?
-            UNION SELECT cabang FROM barang_kirim WHERE tgl_brg LIKE ?
-            UNION SELECT cabang FROM distribusi WHERE tanggal LIKE ?
-            UNION SELECT cabang FROM kas_gudang WHERE tanggal LIKE ?
-            UNION SELECT cabang_terkait AS cabang FROM kas_penampung WHERE tanggal LIKE ?
-            UNION SELECT cabang FROM gas_payroll_recap WHERE tgl_bayar LIKE ?
-          )
-          SELECT
-            ? AS bulan,
-            c.cabang,
-            COALESCE((SELECT ROUND(SUM(tunai + tujuan_nom + va), 0) FROM manifes_terima WHERE cabang = c.cabang AND tgl_masuk LIKE ?), 0) AS omset_terima,
-            COALESCE((SELECT ROUND(SUM(tunai + tujuan_nom + va), 0) FROM barang_kirim WHERE cabang = c.cabang AND tgl_brg LIKE ?), 0) AS omset_kirim,
-            COALESCE((SELECT ROUND(SUM(tujuan_nom), 0) FROM distribusi WHERE cabang = c.cabang AND tanggal LIKE ?), 0) AS total_distribusi,
-            COALESCE((SELECT ROUND(SUM(bbm), 0) FROM distribusi WHERE cabang = c.cabang AND tanggal LIKE ?), 0) AS total_bbm_dist,
-            COALESCE((SELECT ROUND(SUM(nominal), 0) FROM kas_gudang WHERE cabang = c.cabang AND tanggal LIKE ? AND UPPER(kategori) NOT IN ('SETOR_CASH', 'SETOR_TRANSFER', 'PELUNASAN_TAGIHAN')), 0) AS kas_keluar_gudang,
-            COALESCE((SELECT ROUND(SUM(nominal), 0) FROM kas_gudang WHERE cabang = c.cabang AND tanggal LIKE ? AND UPPER(kategori) IN ('SETOR_CASH', 'SETOR_TRANSFER')), 0) AS setor_ke_penampung,
-            COALESCE((SELECT ROUND(SUM(total_gaji_bersih), 0) FROM gas_payroll_recap WHERE cabang = c.cabang AND tgl_bayar LIKE ?), 0) AS total_payroll
-          FROM cabang_list c
-          WHERE c.cabang IS NOT NULL AND c.cabang <> ''
-          ORDER BY c.cabang ASC
-        `,
-        args: [
-          bulanLike, bulanLike, bulanLike, bulanLike, bulanLike, bulanLike,
-          bulan,
-          bulanLike, bulanLike, bulanLike, bulanLike, bulanLike, bulanLike, bulanLike,
-        ],
-      }).catch(() => ({ rows: [] })),
     ]);
+
+    // --- Susun 1. REKAP_LAPORAN_BULANAN per cabang ---
+    const byCab = (rows: any[]) => {
+      const m: Record<string, any> = {};
+      for (const r of rows) m[String(r.cabang || '').toUpperCase()] = r;
+      return m;
+    };
+
+    const mTerima = byCab(terimaRes.rows);
+    const mWaiting = byCab(belumTerkirimRes.rows);
+    const mKirim = byCab(kirimRes.rows);
+    const mPayroll = byCab(payrollRes.rows);
+
+    const distCabSum: Record<string, { resi: number; omset: number; bbm: number; lb: number; lain: number }> = {};
+    for (const r of distRes.rows) {
+      const c = String(r.cabang || '');
+      if (!distCabSum[c]) distCabSum[c] = { resi: 0, omset: 0, bbm: 0, lb: 0, lain: 0 };
+      distCabSum[c].resi += 1;
+      distCabSum[c].omset += Number(r.tujuan_nom || 0);
+      distCabSum[c].bbm += Number(r.bbm || 0);
+      distCabSum[c].lb += Number(r.lb || 0);
+      distCabSum[c].lain += Number(r.lain_lain || 0);
+    }
+
+    const kasKeluarCabSum: Record<string, { operasional: number; setorCash: number; setorTransfer: number }> = {};
+    for (const r of kasGudangRes.rows) {
+      const c = String(r.cabang || '');
+      const kat = String(r.kategori || '');
+      const nom = Number(r.nominal || 0);
+      if (!kasKeluarCabSum[c]) kasKeluarCabSum[c] = { operasional: 0, setorCash: 0, setorTransfer: 0 };
+      if (kat === 'SETOR_CASH') kasKeluarCabSum[c].setorCash += nom;
+      else if (kat === 'SETOR_TRANSFER') kasKeluarCabSum[c].setorTransfer += nom;
+      else kasKeluarCabSum[c].operasional += nom;
+    }
+
+    const laporanBulanan = CABANG_LIST.map((cab) => {
+      const t = mTerima[cab] || {};
+      const w = mWaiting[cab] || {};
+      const k = mKirim[cab] || {};
+      const d = distCabSum[cab] || { resi: 0, omset: 0, bbm: 0, lb: 0, lain: 0 };
+      const kg = kasKeluarCabSum[cab] || { operasional: 0, setorCash: 0, setorTransfer: 0 };
+      const p = mPayroll[cab] || {};
+
+      return {
+        bulan,
+        cabang: cab,
+        resi_terima: Number(t.resi_terima || 0),
+        coly_terima: Number(t.coly_terima || 0),
+        omset_terima: Number(t.omset_terima || 0),
+        terima_belum_terkirim_resi: Number(w.waiting_resi || 0),
+        terima_belum_terkirim_coly: Number(w.waiting_coly || 0),
+        terima_belum_terkirim_nominal: Number(w.waiting_nominal || 0),
+        resi_kirim: Number(k.resi_kirim || 0),
+        omset_kirim: Number(k.omset_kirim || 0),
+        resi_distribusi: d.resi,
+        omset_distribusi: d.omset,
+        bbm_distribusi: d.bbm,
+        lb_distribusi: d.lb,
+        lain_distribusi: d.lain,
+        kas_keluar_operasional: kg.operasional,
+        setor_cash: kg.setorCash,
+        setor_transfer: kg.setorTransfer,
+        total_payroll: Number(p.total_payroll || 0),
+      };
+    });
+
+    // --- Susun 2. REKAP_KAS_GUDANG_HARIAN per cabang ---
+    const [yrStr, moStr] = bulan.split('-');
+    const daysInMonth = new Date(Number(yrStr), Number(moStr), 0).getDate();
+
+    const kasHarianMap: Record<string, any> = {};
+    const getOrInitHarian = (cab: string, tgl: string) => {
+      const key = `${cab}|${tgl}`;
+      if (!kasHarianMap[key]) {
+        kasHarianMap[key] = {
+          cabang: cab,
+          tanggal: tgl,
+          setoran_msk: 0,
+          bbm: 0,
+          lb: 0,
+          total_setoran: 0,
+          tagihan_masuk_cash: 0,
+          tagihan_masuk_transfer: 0,
+          tagihan_dist_kirim: 0,
+          setor_cash: 0,
+          setor_transfer: 0,
+          cash_fisik: '',
+        };
+      }
+      return kasHarianMap[key];
+    };
+
+    for (const cab of CABANG_LIST) {
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${bulan}-${String(d).padStart(2, '0')}`;
+        getOrInitHarian(cab, iso);
+      }
+    }
+
+    for (const r of distRes.rows) {
+      const row = getOrInitHarian(String(r.cabang), String(r.tanggal));
+      const bayar = String(r.bayar || '');
+      const nom = Number(r.tujuan_nom || 0);
+      const msk = bayar === 'LUNAS' ? nom : 0;
+      const bbm = Number(r.bbm || 0);
+      const lb = Number(r.lb || 0);
+      const lain = Number(r.lain_lain || 0);
+      row.setoran_msk += msk;
+      row.bbm += bbm;
+      row.lb += lb;
+      row.total_setoran += msk - bbm + lb + lain;
+      if (bayar === 'TAGIHAN') row.tagihan_dist_kirim += nom;
+      if (bayar === 'TRANSFER' && String(r.cabang) === 'PURWOKERTO') row.setor_transfer += nom;
+    }
+
+    for (const r of lunasRes.rows) {
+      const row = getOrInitHarian(String(r.cabang), String(r.tanggal));
+      const nom = Number(r.nominal_bayar || 0);
+      if (String(r.metode_bayar) === 'TRANSFER') {
+        if (String(r.cabang) === 'PURWOKERTO') row.setor_transfer += nom;
+        else row.tagihan_masuk_transfer += nom;
+      } else {
+        row.tagihan_masuk_cash += nom;
+      }
+    }
+
+    for (const r of kasGudangRes.rows) {
+      const row = getOrInitHarian(String(r.cabang), String(r.tanggal));
+      const kat = String(r.kategori || '');
+      const nom = Number(r.nominal || 0);
+      if (kat === 'SETOR_CASH') row.setor_cash += nom;
+      else if (kat === 'SETOR_TRANSFER') row.setor_transfer += nom;
+    }
+
+    for (const r of saldoAktualRes.rows) {
+      const row = getOrInitHarian(String(r.cabang), String(r.tanggal));
+      row.cash_fisik = Number(r.cash_fisik || 0);
+    }
+
+    const kasGudangHarian = Object.values(kasHarianMap).sort((a, b) =>
+      a.cabang === b.cabang ? a.tanggal.localeCompare(b.tanggal) : a.cabang.localeCompare(b.cabang)
+    );
 
     return NextResponse.json({
       ok: true,
       bulan,
       generatedAtWib: nowWib.replace('T', ' ').slice(0, 19),
       sheets: {
-        REKAP_LAPORAN_BULANAN: laporanBulananRes.rows,
-        REKAP_CASH_FISIK: cashFisikRes.rows,
-        REKAP_SALDO_AWAL: saldoAwalRes.rows,
-        REKAP_TERIMA: terimaRes.rows,
-        REKAP_KIRIM: kirimRes.rows,
-        REKAP_DISTRIBUSI_LT: distribusiRes.rows,
-        REKAP_KAS_GUDANG: kasGudangRes.rows,
+        REKAP_LAPORAN_BULANAN: laporanBulanan,
+        REKAP_KAS_GUDANG_HARIAN: kasGudangHarian,
+        REKAP_TAGIHAN_CABANG: tagihanRes.rows,
         REKAP_KAS_PENAMPUNG: kasPenampungRes.rows,
-        REKAP_TAGIHAN_BELUM_LUNAS: tagihanBelumLunasRes.rows,
-        REKAP_TAGIHAN: tagihanRes.rows,
-        REKAP_ARMADA: armadaRes.rows,
-        REKAP_PAYROLL: payrollRes.rows,
       },
     });
   } catch (err: unknown) {
