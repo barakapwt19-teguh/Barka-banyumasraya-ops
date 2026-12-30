@@ -1,14 +1,25 @@
 import { NextResponse } from 'next/server';
-import { db } from '@/lib/db';
+import { db, CABANG_LIST } from '@/lib/db';
+import {
+  hitungFeeBarangTerima,
+  hitungFeeBarangKirim,
+  hitungLeadTimeHari,
+} from '@/lib/business-rules';
 
-const CABANG_LIST = [
-  'PURWOKERTO',
-  'BANYUMAS SELATAN',
-  'CILACAP',
-  'PURBALINGGA',
-  'BANJARNEGARA',
-  'KEBUMEN',
-];
+async function getBarangKirimCols() {
+  try {
+    const info = await db.execute(`PRAGMA table_info(barang_kirim)`);
+    const cols = new Set(info.rows.map((r) => String(r.name || '').toLowerCase()));
+    if (cols.size === 0) return null;
+    return {
+      tglBrg: cols.has('tgl_barang') ? 'tgl_barang' : 'tgl_brg',
+      colyCol: cols.has('coly') ? 'coly' : cols.has('koli') ? 'koli' : '0',
+      hasBayar: cols.has('bayar'),
+    };
+  } catch {
+    return null;
+  }
+}
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -25,244 +36,169 @@ export async function GET(req: Request) {
   const nowWib = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
   const bulan = (searchParams.get('bulan') || nowWib.slice(0, 7)).trim();
   const bulanLike = `${bulan}%`;
+  const cabList = [...CABANG_LIST];
 
   try {
+    const bkCols = await getBarangKirimCols();
+    const bkTglCol = bkCols?.tglBrg || 'tgl_brg';
+    const bkColyCol = bkCols?.colyCol || '0';
+    const bkBayarExpr = bkCols?.hasBayar ? 'bayar' : "'LUNAS' AS bayar";
+
     const [
-      terimaRes,
-      belumTerkirimRes,
-      kirimRes,
       distRes,
-      kasGudangRes,
+      krmRes,
+      kasRes,
       lunasRes,
       saldoAktualRes,
+      saldoAwalRekRes,
+      adjDailyRes,
       kasPenampungRes,
+      waitingTerimaRes,
       tagihanRes,
-      payrollRes,
     ] = await Promise.all([
-      // 1a. Terima Bulan Ini per Cabang
+      // 1a. Distribusi + join manifes (sama persis dengan /api/laporan)
       db.execute({
-        sql: `
-          SELECT
-            UPPER(cabang) AS cabang,
-            COUNT(*) AS resi_terima,
-            ROUND(SUM(coly), 2) AS coly_terima,
-            ROUND(SUM(kg), 2) AS kg_terima,
-            ROUND(SUM(m3), 3) AS m3_terima,
-            ROUND(SUM(tunai), 0) AS terima_tunai,
-            ROUND(SUM(tujuan_nom), 0) AS terima_tujuan,
-            ROUND(SUM(va), 0) AS terima_va,
-            ROUND(SUM(tunai + tujuan_nom + va), 0) AS omset_terima
-          FROM manifes_terima
-          WHERE tgl_masuk LIKE ?
-          GROUP BY UPPER(cabang)
-        `,
-        args: [bulanLike],
-      }),
-      // 1b. Total Barang Terima yang BELUM TERKIRIM (Waiting List) per Cabang
-      db.execute({
-        sql: `
-          SELECT
-            UPPER(m.cabang) AS cabang,
-            COUNT(*) AS waiting_resi,
-            ROUND(SUM(m.coly), 2) AS waiting_coly,
-            ROUND(SUM(m.kg), 2) AS waiting_kg,
-            ROUND(SUM(m.m3), 3) AS waiting_m3,
-            ROUND(SUM(m.tunai + m.tujuan_nom + m.va), 0) AS waiting_nominal
-          FROM manifes_terima m
-          LEFT JOIN distribusi d ON m.no_resi = d.no_resi
-          WHERE d.no_resi IS NULL
-          GROUP BY UPPER(m.cabang)
-        `,
-      }),
-      // 1c. Barang Kirim Bulan Ini per Cabang
-      db.execute({
-        sql: `
-          SELECT
-            UPPER(cabang) AS cabang,
-            COUNT(*) AS resi_kirim,
-            ROUND(SUM(tunai), 0) AS kirim_tunai,
-            ROUND(SUM(tujuan_nom), 0) AS kirim_tujuan,
-            ROUND(SUM(va), 0) AS kirim_va,
-            ROUND(SUM(tunai + tujuan_nom + va), 0) AS omset_kirim
-          FROM barang_kirim
-          WHERE tgl_brg LIKE ?
-          GROUP BY UPPER(cabang)
-        `,
-        args: [bulanLike],
-      }),
-      // 1d & 2a. Distribusi Bulan Ini (per tanggal & cabang)
-      db.execute({
-        sql: `
-          SELECT
-            UPPER(cabang) AS cabang,
-            substr(tanggal, 1, 10) AS tanggal,
-            UPPER(COALESCE(bayar, '')) AS bayar,
-            ROUND(COALESCE(tujuan_nom, 0), 0) AS tujuan_nom,
-            ROUND(COALESCE(bbm, 0), 0) AS bbm,
-            ROUND(COALESCE(lb, 0), 0) AS lb,
-            ROUND(COALESCE(lain_lain, 0), 0) AS lain_lain
-          FROM distribusi
-          WHERE tanggal LIKE ?
-        `,
-        args: [bulanLike],
-      }),
-      // 2b. Mutasi Kas Gudang Bulan Ini
-      db.execute({
-        sql: `
-          SELECT
-            UPPER(cabang) AS cabang,
-            substr(tanggal, 1, 10) AS tanggal,
-            UPPER(COALESCE(kategori, '')) AS kategori,
-            ROUND(COALESCE(nominal, 0), 0) AS nominal
-          FROM kas_gudang
-          WHERE tanggal LIKE ?
-            AND UPPER(COALESCE(kategori, '')) <> 'PELUNASAN_TAGIHAN'
-        `,
-        args: [bulanLike],
-      }),
-      // 2c. Pelunasan Tagihan Bulan Ini
-      db.execute({
-        sql: `
-          SELECT
-            UPPER(cabang) AS cabang,
-            substr(tgl_lunas, 1, 10) AS tanggal,
-            UPPER(COALESCE(metode_bayar, 'TUNAI')) AS metode_bayar,
-            ROUND(COALESCE(nominal_bayar, 0), 0) AS nominal_bayar
-          FROM pelunasan_tagihan
-          WHERE tgl_lunas LIKE ?
-        `,
-        args: [bulanLike],
-      }),
-      // 2d. Saldo Aktual Cash Fisik Harian
-      db.execute({
-        sql: `
-          SELECT
-            UPPER(cabang) AS cabang,
-            substr(tanggal, 1, 10) AS tanggal,
-            ROUND(COALESCE(nominal, 0), 0) AS cash_fisik
-          FROM kas_saldo_aktual
-          WHERE tanggal LIKE ?
-        `,
-        args: [bulanLike],
-      }).catch(() => ({ rows: [] })),
-      // 4. Kas Penampung (seluruh komponen)
-      db.execute({
-        sql: `
-          SELECT
-            tanggal,
-            UPPER(cabang_terkait) AS cabang,
-            jenis,
-            kategori,
-            uraian,
-            ROUND(nominal, 0) AS nominal,
-            admin
-          FROM kas_penampung
-          WHERE tanggal LIKE ?
-          ORDER BY tanggal ASC, id ASC
-        `,
-        args: [bulanLike],
-      }),
-      // 3. Total Tagihan Belum Lunas per Cabang
-      db.execute({
-        sql: `
-          SELECT cabang, ROUND(SUM(nominal), 0) AS total_tagihan, COUNT(*) AS jumlah_item
-          FROM (
-            SELECT UPPER(cabang) AS cabang, tujuan_nom AS nominal
-            FROM distribusi
-            WHERE UPPER(bayar) = 'TAGIHAN' AND substr(tanggal, 1, 7) = ?
-            UNION ALL
-            SELECT UPPER(cabang) AS cabang, nominal_cash AS nominal
-            FROM saldo_awal_migrasi
-            WHERE UPPER(kategori) IN ('TAGIHAN_DISTRIBUSI', 'TAGIHAN_KIRIM')
-          )
-          GROUP BY cabang
-          ORDER BY cabang ASC
-        `,
+        sql: `SELECT d.cabang, d.tanggal, d.no_resi, d.tunai, d.tujuan_nom, d.va, d.bayar, d.bbm, d.lb, d.lain_lain,
+                     m.tgl_masuk, m.coly, m.kg, m.m3, m.tunai AS m_tunai, m.tujuan_nom AS m_tujuan, m.va AS m_va
+              FROM distribusi d
+              LEFT JOIN manifes_terima m ON d.no_resi = m.no_resi
+              WHERE substr(d.tanggal, 1, 7) = ?`,
         args: [bulan],
-      }).catch(() => ({ rows: [] })),
-      // 1e. Payroll Bulan Ini per Cabang
+      }),
+      // 1b. Barang Kirim bulan aktif
+      bkCols
+        ? db.execute({
+            sql: `SELECT cabang, ${bkTglCol} AS tanggal, ${bkColyCol} AS coly, kg, m3, tunai, tujuan_nom, va, ${bkBayarExpr}
+                  FROM barang_kirim
+                  WHERE substr(${bkTglCol}, 1, 7) = ?`,
+            args: [bulan],
+          })
+        : Promise.resolve({ rows: [] }),
+      // 1c. Mutasi Kas Gudang
       db.execute({
-        sql: `
-          SELECT
-            UPPER(cabang) AS cabang,
-            ROUND(SUM(total_gaji_bersih), 0) AS total_payroll
-          FROM gas_payroll_recap
-          WHERE tgl_bayar LIKE ?
-          GROUP BY UPPER(cabang)
-        `,
+        sql: `SELECT cabang, tanggal, jenis, kategori, nominal
+              FROM kas_gudang
+              WHERE substr(tanggal, 1, 7) = ?
+                AND UPPER(COALESCE(kategori, '')) <> 'PELUNASAN_TAGIHAN'`,
+        args: [bulan],
+      }),
+      // 2a. Pelunasan Tagihan bulan aktif
+      db.execute({
+        sql: `SELECT cabang, tgl_lunas, nominal_bayar, metode_bayar
+              FROM pelunasan_tagihan
+              WHERE substr(tgl_lunas, 1, 7) = ?`,
+        args: [bulan],
+      }),
+      // 2b. Saldo Aktual Cash Fisik Harian
+      db
+        .execute({
+          sql: `SELECT UPPER(cabang) AS cabang, substr(tanggal, 1, 10) AS tanggal, ROUND(COALESCE(nominal, 0), 0) AS cash_fisik
+                FROM kas_saldo_aktual
+                WHERE substr(tanggal, 1, 7) = ?`,
+          args: [bulan],
+        })
+        .catch(() => ({ rows: [] })),
+      // 1d. Saldo Awal Rekening Kas Gudang per cabang
+      db
+        .execute({
+          sql: `SELECT UPPER(cabang) AS cabang, ROUND(SUM(nominal_rekening), 0) AS saldo_awal_rek
+                FROM saldo_awal_migrasi
+                WHERE UPPER(kategori) = 'KAS_GUDANG'
+                GROUP BY UPPER(cabang)`,
+        })
+        .catch(() => ({ rows: [] })),
+      // 1e. Penyesuaian Harian Laporan Bulanan
+      db
+        .execute({
+          sql: `SELECT cabang, tanggal, nominal FROM laporan_penyesuaian_harian WHERE substr(tanggal, 1, 7) = ?`,
+          args: [bulan],
+        })
+        .catch(() => ({ rows: [] })),
+      // 5. Kas Penampung (seluruh komponen)
+      db.execute({
+        sql: `SELECT tanggal, UPPER(cabang_terkait) AS cabang, jenis, kategori, uraian, ROUND(nominal, 0) AS nominal, admin
+              FROM kas_penampung
+              WHERE tanggal LIKE ?
+              ORDER BY tanggal ASC, id ASC`,
         args: [bulanLike],
-      }).catch(() => ({ rows: [] })),
+      }),
+      // 2 (tab terpisah). Total Barang Terima Belum Terkirim (Waiting List) per cabang
+      db.execute({
+        sql: `SELECT
+                UPPER(m.cabang) AS cabang,
+                COUNT(*) AS waiting_resi,
+                ROUND(SUM(m.coly), 2) AS waiting_coly,
+                ROUND(SUM(m.kg), 2) AS waiting_kg,
+                ROUND(SUM(m.m3), 3) AS waiting_m3,
+                ROUND(SUM(m.tunai + m.tujuan_nom + m.va), 0) AS waiting_nominal
+              FROM manifes_terima m
+              LEFT JOIN distribusi d ON m.no_resi = d.no_resi
+              WHERE d.no_resi IS NULL
+              GROUP BY UPPER(m.cabang)
+              ORDER BY UPPER(m.cabang) ASC`,
+      }),
+      // 4. Total Tagihan Belum Lunas per Cabang (Distribusi + Barang Kirim + Saldo Awal)
+      db
+        .execute({
+          sql: `SELECT cabang, ROUND(SUM(nominal), 0) AS total_tagihan, COUNT(*) AS jumlah_item
+                FROM (
+                  SELECT UPPER(cabang) AS cabang, tujuan_nom AS nominal
+                  FROM distribusi
+                  WHERE UPPER(bayar) = 'TAGIHAN' AND substr(tanggal, 1, 7) = ?
+                  UNION ALL
+                  SELECT UPPER(cabang) AS cabang, tunai AS nominal
+                  FROM barang_kirim
+                  WHERE ${bkCols?.hasBayar ? "UPPER(bayar) = 'TAGIHAN'" : '1 = 0'} AND substr(${bkTglCol}, 1, 7) = ?
+                  UNION ALL
+                  SELECT UPPER(cabang) AS cabang, nominal_cash AS nominal
+                  FROM saldo_awal_migrasi
+                  WHERE UPPER(kategori) IN ('TAGIHAN_DISTRIBUSI', 'TAGIHAN_KIRIM')
+                )
+                GROUP BY cabang
+                ORDER BY cabang ASC`,
+          args: [bulan, bulan],
+        })
+        .catch(() => ({ rows: [] })),
     ]);
 
-    // --- Susun 1. REKAP_LAPORAN_BULANAN per cabang ---
-    const byCab = (rows: any[]) => {
-      const m: Record<string, any> = {};
-      for (const r of rows) m[String(r.cabang || '').toUpperCase()] = r;
-      return m;
-    };
+    // --- 1. Susun REKAP_LAPORAN_BULANAN (sama persis dengan summaryPerCabang di /api/laporan) ---
+    const rekapMap: Record<string, any> = {};
+    const transferMasukCabMap: Record<string, number> = {};
+    const saldoAwalRekMap: Record<string, number> = {};
 
-    const mTerima = byCab(terimaRes.rows);
-    const mWaiting = byCab(belumTerkirimRes.rows);
-    const mKirim = byCab(kirimRes.rows);
-    const mPayroll = byCab(payrollRes.rows);
-
-    const distCabSum: Record<string, { resi: number; omset: number; bbm: number; lb: number; lain: number }> = {};
-    for (const r of distRes.rows) {
-      const c = String(r.cabang || '');
-      if (!distCabSum[c]) distCabSum[c] = { resi: 0, omset: 0, bbm: 0, lb: 0, lain: 0 };
-      distCabSum[c].resi += 1;
-      distCabSum[c].omset += Number(r.tujuan_nom || 0);
-      distCabSum[c].bbm += Number(r.bbm || 0);
-      distCabSum[c].lb += Number(r.lb || 0);
-      distCabSum[c].lain += Number(r.lain_lain || 0);
+    for (const r of saldoAwalRekRes.rows) {
+      saldoAwalRekMap[String(r.cabang || '').toUpperCase()] = Number(r.saldo_awal_rek || 0);
     }
 
-    const kasKeluarCabSum: Record<string, { operasional: number; setorCash: number; setorTransfer: number }> = {};
-    for (const r of kasGudangRes.rows) {
-      const c = String(r.cabang || '');
-      const kat = String(r.kategori || '');
-      const nom = Number(r.nominal || 0);
-      if (!kasKeluarCabSum[c]) kasKeluarCabSum[c] = { operasional: 0, setorCash: 0, setorTransfer: 0 };
-      if (kat === 'SETOR_CASH') kasKeluarCabSum[c].setorCash += nom;
-      else if (kat === 'SETOR_TRANSFER') kasKeluarCabSum[c].setorTransfer += nom;
-      else kasKeluarCabSum[c].operasional += nom;
-    }
-
-    const laporanBulanan = CABANG_LIST.map((cab) => {
-      const t = mTerima[cab] || {};
-      const w = mWaiting[cab] || {};
-      const k = mKirim[cab] || {};
-      const d = distCabSum[cab] || { resi: 0, omset: 0, bbm: 0, lb: 0, lain: 0 };
-      const kg = kasKeluarCabSum[cab] || { operasional: 0, setorCash: 0, setorTransfer: 0 };
-      const p = mPayroll[cab] || {};
-
-      return {
+    cabList.forEach((c) => {
+      rekapMap[c] = {
         bulan,
-        cabang: cab,
-        resi_terima: Number(t.resi_terima || 0),
-        coly_terima: Number(t.coly_terima || 0),
-        omset_terima: Number(t.omset_terima || 0),
-        terima_belum_terkirim_resi: Number(w.waiting_resi || 0),
-        terima_belum_terkirim_coly: Number(w.waiting_coly || 0),
-        terima_belum_terkirim_nominal: Number(w.waiting_nominal || 0),
-        resi_kirim: Number(k.resi_kirim || 0),
-        omset_kirim: Number(k.omset_kirim || 0),
-        resi_distribusi: d.resi,
-        omset_distribusi: d.omset,
-        bbm_distribusi: d.bbm,
-        lb_distribusi: d.lb,
-        lain_distribusi: d.lain,
-        kas_keluar_operasional: kg.operasional,
-        setor_cash: kg.setorCash,
-        setor_transfer: kg.setorTransfer,
-        total_payroll: Number(p.total_payroll || 0),
+        cabang: c,
+        resi_terima_selesai: 0,
+        kg_terima: 0,
+        total_lt: 0,
+        rata_lt: 0,
+        fee_terima: 0,
+        omset_terima: 0,
+        setoran_distribusi: 0,
+        resi_kirim: 0,
+        kg_kirim: 0,
+        omset_kirim: 0,
+        fee_kirim: 0,
+        tunai_kirim: 0,
+        penyesuaian_nominal: 0,
+        kewajiban_setor: 0,
+        setor_transfer: 0,
+        setor_cash: 0,
+        pengeluaran_kas: 0,
+        saldo_rekening_cabang: 0,
       };
+      transferMasukCabMap[c] = 0;
     });
 
-    // --- Susun 2. REKAP_KAS_GUDANG_HARIAN per cabang ---
+    // --- 2. Kerangka REKAP_KAS_GUDANG_HARIAN ---
     const [yrStr, moStr] = bulan.split('-');
     const daysInMonth = new Date(Number(yrStr), Number(moStr), 0).getDate();
-
     const kasHarianMap: Record<string, any> = {};
     const getOrInitHarian = (cab: string, tgl: string) => {
       const key = `${cab}|${tgl}`;
@@ -274,6 +210,7 @@ export async function GET(req: Request) {
           bbm: 0,
           lb: 0,
           total_setoran: 0,
+          lokalan_tunai: 0,
           tagihan_masuk_cash: 0,
           tagihan_masuk_transfer: 0,
           tagihan_dist_kirim: 0,
@@ -285,52 +222,198 @@ export async function GET(req: Request) {
       return kasHarianMap[key];
     };
 
-    for (const cab of CABANG_LIST) {
+    for (const c of cabList) {
       for (let d = 1; d <= daysInMonth; d++) {
-        const iso = `${bulan}-${String(d).padStart(2, '0')}`;
-        getOrInitHarian(cab, iso);
+        getOrInitHarian(c, `${bulan}-${String(d).padStart(2, '0')}`);
       }
     }
 
-    for (const r of distRes.rows) {
-      const row = getOrInitHarian(String(r.cabang), String(r.tanggal));
-      const bayar = String(r.bayar || '');
-      const nom = Number(r.tujuan_nom || 0);
-      const msk = bayar === 'LUNAS' ? nom : 0;
+    // A. Distribusi
+    distRes.rows.forEach((r) => {
+      const c = String(r.cabang || '').toUpperCase();
+      const tglKirim = String(r.tanggal || '').slice(0, 10);
+      const tglMasuk = String(r.tgl_masuk || '');
+      const kg = Number(r.kg || 0);
+      const m3 = Number(r.m3 || 0);
+      const beratEq = kg + m3 * 250;
+      const tunai = Number(r.tunai || r.m_tunai || 0);
+      const tujuan = Number(r.tujuan_nom || r.m_tujuan || 0);
+      const va = Number(r.va || r.m_va || 0);
+      const bayar = String(r.bayar || '').toUpperCase();
       const bbm = Number(r.bbm || 0);
       const lb = Number(r.lb || 0);
       const lain = Number(r.lain_lain || 0);
-      row.setoran_msk += msk;
-      row.bbm += bbm;
-      row.lb += lb;
-      row.total_setoran += msk - bbm + lb + lain;
-      if (bayar === 'TAGIHAN') row.tagihan_dist_kirim += nom;
-      if (bayar === 'TRANSFER' && String(r.cabang) === 'PURWOKERTO') row.setor_transfer += nom;
-    }
 
-    for (const r of lunasRes.rows) {
-      const row = getOrInitHarian(String(r.cabang), String(r.tanggal));
-      const nom = Number(r.nominal_bayar || 0);
-      if (String(r.metode_bayar) === 'TRANSFER') {
-        if (String(r.cabang) === 'PURWOKERTO') row.setor_transfer += nom;
-        else row.tagihan_masuk_transfer += nom;
-      } else {
-        row.tagihan_masuk_cash += nom;
+      let feeT = 0;
+      let lt = 1;
+      if (tglMasuk) {
+        lt = hitungLeadTimeHari(tglMasuk, tglKirim);
+        feeT = hitungFeeBarangTerima(kg, m3, lt, String(r.no_resi || ''));
       }
-    }
 
-    for (const r of kasGudangRes.rows) {
-      const row = getOrInitHarian(String(r.cabang), String(r.tanggal));
-      const kat = String(r.kategori || '');
+      const lunas = bayar === 'LUNAS' ? tujuan : 0;
+      const netSetoran = lunas - bbm + lb + lain;
+
+      if (rekapMap[c]) {
+        const row = rekapMap[c];
+        row.resi_terima_selesai += 1;
+        row.kg_terima += beratEq;
+        row.total_lt += lt;
+        row.fee_terima += feeT;
+        row.omzet_terima = undefined;
+        row.omset_terima += tunai + tujuan + va;
+        row.kewajiban_setor += tujuan - feeT;
+        row.setoran_distribusi += netSetoran;
+      }
+
+      if (bayar === 'TRANSFER' && c !== 'PURWOKERTO') {
+        transferMasukCabMap[c] = (transferMasukCabMap[c] || 0) + tujuan;
+      }
+
+      const h = getOrInitHarian(c, tglKirim);
+      h.setoran_msk += lunas;
+      h.bbm += bbm;
+      h.lb += lb;
+      h.total_setoran += netSetoran;
+      if (bayar === 'TAGIHAN') h.tagihan_dist_kirim += tujuan;
+      if (bayar === 'TRANSFER' && c === 'PURWOKERTO') h.setor_transfer += tujuan;
+    });
+
+    // B. Barang Kirim
+    krmRes.rows.forEach((r) => {
+      const c = String(r.cabang || '').toUpperCase();
+      const tgl = String(r.tanggal || '').slice(0, 10);
+      const kg = Number(r.kg || 0);
+      const m3 = Number(r.m3 || 0);
+      const tunai = Number(r.tunai || 0);
+      const tujuan = Number(r.tujuan_nom || 0);
+      const va = Number(r.va || 0);
+      const bayar = String(r.bayar || 'LUNAS').toUpperCase();
+      const feeK = hitungFeeBarangKirim(kg, m3);
+
+      if (rekapMap[c]) {
+        const row = rekapMap[c];
+        row.resi_kirim += 1;
+        row.kg_kirim += kg + m3 * 250;
+        row.tunai_kirim += tunai;
+        row.omset_kirim += tunai + tujuan + va;
+        row.fee_kirim += feeK;
+        row.kewajiban_setor += tunai - feeK;
+      }
+
+      if (bayar === 'TRANSFER' && c !== 'PURWOKERTO') {
+        transferMasukCabMap[c] = (transferMasukCabMap[c] || 0) + tunai;
+      }
+
+      const h = getOrInitHarian(c, tgl);
+      if (bayar === 'LUNAS') h.lokalan_tunai += tunai;
+      else if (bayar === 'TAGIHAN') h.tagihan_dist_kirim += tunai;
+      else if (bayar === 'TRANSFER' && c === 'PURWOKERTO') h.setor_transfer += tunai;
+    });
+
+    // C. Penyesuaian Harian
+    adjDailyRes.rows.forEach((r) => {
+      const c = String(r.cabang || '').toUpperCase();
       const nom = Number(r.nominal || 0);
-      if (kat === 'SETOR_CASH') row.setor_cash += nom;
-      else if (kat === 'SETOR_TRANSFER') row.setor_transfer += nom;
-    }
+      if (rekapMap[c]) {
+        rekapMap[c].penyesuaian_nominal += nom;
+        rekapMap[c].kewajiban_setor += nom;
+      }
+    });
 
-    for (const r of saldoAktualRes.rows) {
-      const row = getOrInitHarian(String(r.cabang), String(r.tanggal));
-      row.cash_fisik = Number(r.cash_fisik || 0);
-    }
+    // D. Kas Gudang (Setor Cash, Setor Transfer, Pengeluaran)
+    const setorTransferAdminCabMap: Record<string, number> = {};
+    kasRes.rows.forEach((r) => {
+      const c = String(r.cabang || '').toUpperCase();
+      const tgl = String(r.tanggal || '').slice(0, 10);
+      const jenis = String(r.jenis || '').toUpperCase();
+      const kat = String(r.kategori || '').toUpperCase();
+      const nom = Number(r.nominal || 0);
+
+      if (rekapMap[c]) {
+        if (kat === 'SETOR_CASH') rekapMap[c].setor_cash += nom;
+        else if (kat === 'SETOR_TRANSFER') {
+          setorTransferAdminCabMap[c] = (setorTransferAdminCabMap[c] || 0) + nom;
+        } else if (jenis === 'KELUAR') rekapMap[c].pengeluaran_kas += nom;
+      }
+
+      const h = getOrInitHarian(c, tgl);
+      if (kat === 'SETOR_CASH') h.setor_cash += nom;
+      else if (kat === 'SETOR_TRANSFER') h.setor_transfer += nom;
+    });
+
+    // E. Pelunasan Tagihan
+    lunasRes.rows.forEach((r) => {
+      const c = String(r.cabang || '').toUpperCase();
+      const tgl = String(r.tgl_lunas || '').slice(0, 10);
+      const nom = Number(r.nominal_bayar || 0);
+      const metode = String(r.metode_bayar || 'TUNAI').toUpperCase();
+
+      const h = getOrInitHarian(c, tgl);
+      if (metode === 'TRANSFER') {
+        if (c === 'PURWOKERTO') {
+          h.setor_transfer += nom;
+        } else {
+          transferMasukCabMap[c] = (transferMasukCabMap[c] || 0) + nom;
+          h.tagihan_masuk_transfer += nom;
+        }
+      } else {
+        h.tagihan_masuk_cash += nom;
+      }
+    });
+
+    // F. Setor Pusat (Transfer) dari Kas Penampung
+    kasPenampungRes.rows.forEach((r) => {
+      if (String(r.kategori || '').toUpperCase() === 'SETOR_PUSAT') {
+        const cabTerkait = String(r.cabang || 'ALL').toUpperCase();
+        if (rekapMap[cabTerkait]) {
+          rekapMap[cabTerkait].setor_transfer += Number(r.nominal || 0);
+        }
+      }
+    });
+
+    // G. Cash Fisik
+    saldoAktualRes.rows.forEach((r) => {
+      const h = getOrInitHarian(String(r.cabang || ''), String(r.tanggal || ''));
+      h.cash_fisik = Number(r.cash_fisik || 0);
+    });
+
+    const laporanBulanan = Object.values(rekapMap).map((x: any) => {
+      const c = String(x.cabang);
+      const saldoRek =
+        c === 'PURWOKERTO'
+          ? 0
+          : Math.max(
+              0,
+              (saldoAwalRekMap[c] || 0) +
+                (transferMasukCabMap[c] || 0) -
+                (setorTransferAdminCabMap[c] || 0)
+            );
+      return {
+        bulan: x.bulan,
+        cabang: c,
+        resi_terima_selesai: x.resi_terima_selesai,
+        kg_terima: Math.round(x.kg_terima * 100) / 100,
+        rata_lt:
+          x.resi_terima_selesai > 0
+            ? Number((x.total_lt / x.resi_terima_selesai).toFixed(2))
+            : 0,
+        fee_terima: Math.round(x.fee_terima),
+        omset_terima: Math.round(x.omset_terima),
+        setoran_distribusi: Math.round(x.setoran_distribusi),
+        resi_kirim: x.resi_kirim,
+        kg_kirim: Math.round(x.kg_kirim * 100) / 100,
+        omset_kirim: Math.round(x.omset_kirim),
+        fee_kirim: Math.round(x.fee_kirim),
+        tunai_kirim: Math.round(x.tunai_kirim),
+        penyesuaian_nominal: Math.round(x.penyesuaian_nominal),
+        kewajiban_setor: Math.round(x.kewajiban_setor),
+        setor_transfer: Math.round(x.setor_transfer),
+        setor_cash: Math.round(x.setor_cash),
+        pengeluaran_kas: Math.round(x.pengeluaran_kas),
+        saldo_rekening_cabang: Math.round(saldoRek),
+      };
+    });
 
     const kasGudangHarian = Object.values(kasHarianMap).sort((a, b) =>
       a.cabang === b.cabang ? a.tanggal.localeCompare(b.tanggal) : a.cabang.localeCompare(b.cabang)
@@ -342,6 +425,7 @@ export async function GET(req: Request) {
       generatedAtWib: nowWib.replace('T', ' ').slice(0, 19),
       sheets: {
         REKAP_LAPORAN_BULANAN: laporanBulanan,
+        REKAP_WAITING_TERIMA: waitingTerimaRes.rows,
         REKAP_KAS_GUDANG_HARIAN: kasGudangHarian,
         REKAP_TAGIHAN_CABANG: tagihanRes.rows,
         REKAP_KAS_PENAMPUNG: kasPenampungRes.rows,
