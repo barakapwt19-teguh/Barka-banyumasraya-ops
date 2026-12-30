@@ -54,10 +54,10 @@ export async function GET(req: Request) {
       adjDailyRes,
       kasPenampungRes,
       waitingTerimaRes,
-      tagihanRes,
       saldoAwalSetoranRes,
+      tagihanRes,
     ] = await Promise.all([
-      // 1a. Distribusi + join manifes (sama persis dengan /api/laporan)
+      // 1a. Distribusi + join manifes
       db.execute({
         sql: `SELECT d.cabang, d.tanggal, d.no_resi, d.tunai, d.tujuan_nom, d.va, d.bayar, d.bbm, d.lb, d.lain_lain,
                      m.tgl_masuk, m.coly, m.kg, m.m3, m.tunai AS m_tunai, m.tujuan_nom AS m_tujuan, m.va AS m_va
@@ -171,7 +171,7 @@ export async function GET(req: Request) {
         .catch(() => ({ rows: [] })),
     ]);
 
-    // --- 1. Susun REKAP_LAPORAN_BULANAN (sama persis dengan summaryPerCabang di /api/laporan) ---
+    // --- 1. Susun kerangka REKAP_LAPORAN_BULANAN ---
     const rekapMap: Record<string, any> = {};
     const transferMasukCabMap: Record<string, number> = {};
     const saldoAwalRekMap: Record<string, number> = {};
@@ -206,9 +206,10 @@ export async function GET(req: Request) {
       transferMasukCabMap[c] = 0;
     });
 
-    // --- 2. Kerangka REKAP_KAS_GUDANG_HARIAN ---
+    // --- 2. Kerangka REKAP_KAS_GUDANG_HARIAN & REKAP_LAPORAN_HARIAN (WAJIB DI ATAS LOOP) ---
     const [yrStr, moStr] = bulan.split('-');
     const daysInMonth = new Date(Number(yrStr), Number(moStr), 0).getDate();
+
     const kasHarianMap: Record<string, any> = {};
     const getOrInitHarian = (cab: string, tgl: string) => {
       const key = `${cab}|${tgl}`;
@@ -232,9 +233,37 @@ export async function GET(req: Request) {
       return kasHarianMap[key];
     };
 
+    const laporanHarianMap: Record<string, any> = {};
+    const getOrInitLapHarian = (cab: string, tgl: string) => {
+      const key = `${cab}|${tgl}`;
+      if (!laporanHarianMap[key]) {
+        laporanHarianMap[key] = {
+          cabang: cab,
+          tanggal: tgl,
+          terima_tunai: 0,
+          terima_tujuan: 0,
+          terima_va: 0,
+          terima_total: 0,
+          kirim_tunai: 0,
+          kirim_tujuan: 0,
+          kirim_va: 0,
+          kirim_total: 0,
+          fee_terima: 0,
+          fee_kirim: 0,
+          penyesuaian_nominal: 0,
+          kewajiban_setor: 0,
+          estimasi_setor_h4: 0,
+          setor_pusat_transfer: 0,
+        };
+      }
+      return laporanHarianMap[key];
+    };
+
     for (const c of cabList) {
       for (let d = 1; d <= daysInMonth; d++) {
-        getOrInitHarian(c, `${bulan}-${String(d).padStart(2, '0')}`);
+        const iso = `${bulan}-${String(d).padStart(2, '0')}`;
+        getOrInitHarian(c, iso);
+        getOrInitLapHarian(c, iso);
       }
     }
 
@@ -252,14 +281,15 @@ export async function GET(req: Request) {
       const bayar = String(r.bayar || '').toUpperCase();
       const bbm = Number(r.bbm || 0);
       const lb = Number(r.lb || 0);
-      const lain = Number(r.lain_lain || 0);    
-      
+      const lain = Number(r.lain_lain || 0);
+
       let feeT = 0;
       let lt = 1;
       if (tglMasuk) {
         lt = hitungLeadTimeHari(tglMasuk, tglKirim);
         feeT = hitungFeeBarangTerima(kg, m3, lt, String(r.no_resi || ''));
       }
+
       const lh = getOrInitLapHarian(c, tglKirim);
       lh.terima_tunai += tunai;
       lh.terima_tujuan += tujuan;
@@ -277,7 +307,6 @@ export async function GET(req: Request) {
         row.kg_terima += beratEq;
         row.total_lt += lt;
         row.fee_terima += feeT;
-        row.omzet_terima = undefined;
         row.omset_terima += tunai + tujuan + va;
         row.kewajiban_setor += tujuan - feeT;
         row.setoran_distribusi += netSetoran;
@@ -307,6 +336,7 @@ export async function GET(req: Request) {
       const va = Number(r.va || 0);
       const bayar = String(r.bayar || 'LUNAS').toUpperCase();
       const feeK = hitungFeeBarangKirim(kg, m3);
+
       const lh = getOrInitLapHarian(c, tgl);
       lh.kirim_tunai += tunai;
       lh.kirim_tujuan += tujuan;
@@ -445,38 +475,6 @@ export async function GET(req: Request) {
         saldo_rekening_cabang: Math.round(saldoRek),
       };
     });
-
-    const laporanHarianMap: Record<string, any> = {};
-    const getOrInitLapHarian = (cab: string, tgl: string) => {
-      const key = `${cab}|${tgl}`;
-      if (!laporanHarianMap[key]) {
-        laporanHarianMap[key] = {
-          cabang: cab,
-          tanggal: tgl,
-          terima_tunai: 0,
-          terima_tujuan: 0,
-          terima_va: 0,
-          terima_total: 0,
-          kirim_tunai: 0,
-          kirim_tujuan: 0,
-          kirim_va: 0,
-          kirim_total: 0,
-          fee_terima: 0,
-          fee_kirim: 0,
-          penyesuaian_nominal: 0,
-          kewajiban_setor: 0,
-          estimasi_setor_h4: 0,
-          setor_pusat_transfer: 0,
-        };
-      }
-      return laporanHarianMap[key];
-    };
-
-    for (const c of cabList) {
-      for (let d = 1; d <= daysInMonth; d++) {
-        getOrInitLapHarian(c, `${bulan}-${String(d).padStart(2, '0')}`);
-      }
-    }
 
     const laporanHarian: any[] = [];
     for (const c of cabList) {
