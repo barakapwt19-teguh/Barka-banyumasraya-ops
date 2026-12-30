@@ -11,7 +11,10 @@ import {
 } from '@/lib/business-rules';
 import { logAudit, getClientIp } from '@/lib/audit';
 
+let distIndexesReady = false;
+
 async function ensureDistIndexes() {
+  if (distIndexesReady) return;
   try {
     await db.batch(
       [
@@ -23,6 +26,8 @@ async function ensureDistIndexes() {
     );
   } catch {
     // Abaikan jika index sudah ada
+  } finally {
+    distIndexesReady = true;
   }
 }
 
@@ -349,7 +354,7 @@ export async function POST(req: Request) {
     );
     const placeholders = uniqueResis.map(() => '?').join(',');
     const existingRes = await db.execute({
-      sql: `SELECT no_resi, tgl_masuk, kg, m3 FROM manifes_terima WHERE UPPER(TRIM(no_resi)) IN (${placeholders})`,
+      sql: `SELECT no_resi, cabang, tgl_masuk, kg, m3 FROM manifes_terima WHERE UPPER(TRIM(no_resi)) IN (${placeholders})`,
       args: uniqueResis,
     });
 
@@ -411,6 +416,17 @@ export async function POST(req: Request) {
     for (const lc of loscheckItems) {
       const resi = String(lc.resi || '').trim().toUpperCase();
       if (!resi) continue;
+      const existingMf = existingMap.get(resi);
+      if (
+        existingMf &&
+        session.role !== 'PUSAT' &&
+        String(existingMf.cabang || '').toUpperCase() !== session.cabang.toUpperCase()
+      ) {
+        return NextResponse.json(
+          { ok: false, error: `Resi loscheck ${resi} sudah terdaftar di cabang lain.` },
+          { status: 403 }
+        );
+      }
       const tglMasuk = normalizeDateISO(lc.tglMasuk);
       const kg = parseNum(lc.kg);
       const m3 = parseNum(lc.m3);
@@ -529,16 +545,6 @@ export async function POST(req: Request) {
         loscheckItems.length > 0 ? ` (${loscheckItems.length} loscheck dilengkapi)` : ''
       }${skipped > 0 ? `, ${skipped} resi dobel dilewati` : ''}.`,
     });
-
-    return NextResponse.json({
-      ok: true,
-      noSurat,
-      inserted,
-      skipped,
-      message: `Surat ${noSurat}: ${inserted} resi tersimpan${
-        loscheckItems.length > 0 ? ` (${loscheckItems.length} loscheck dilengkapi)` : ''
-      }${skipped > 0 ? `, ${skipped} resi dobel dilewati` : ''}.`,
-    });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Gagal menyimpan distribusi';
     return NextResponse.json({ ok: false, error: msg }, { status: 500 });
@@ -583,6 +589,15 @@ export async function PUT(req: Request) {
       args: [id],
     });
     const oldRow = oldRes.rows[0] || null;
+    if (!oldRow) {
+      return NextResponse.json({ ok: false, error: 'Data distribusi tidak ditemukan.' }, { status: 404 });
+    }
+    if (session.role !== 'PUSAT' && String(oldRow.cabang || '').toUpperCase() !== session.cabang.toUpperCase()) {
+      return NextResponse.json(
+        { ok: false, error: 'Anda tidak dapat mengedit data distribusi milik cabang lain.' },
+        { status: 403 }
+      );
+    }
 
     await db.execute({
       sql: `UPDATE distribusi

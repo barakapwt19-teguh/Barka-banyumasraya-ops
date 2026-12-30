@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CABANG_LIST } from '@/lib/db';
+import { CABANG_LIST } from '@/lib/constants';
 
 interface ArmadaTabProps {
   activeCabang: string;

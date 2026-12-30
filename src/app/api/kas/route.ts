@@ -415,6 +415,12 @@ export async function POST(req: Request) {
       }
 
       const nominal = parseNum(rawVal);
+      if (!/^[0-9.,\s]+$/.test(rawVal) || !Number.isFinite(nominal) || nominal < 0) {
+        return NextResponse.json(
+          { ok: false, error: 'Nominal saldo aktual cash tidak valid (harus angka >= 0).' },
+          { status: 400 }
+        );
+      }
       await db.execute({
         sql: `INSERT INTO kas_saldo_aktual (cabang, tanggal, nominal, updated_by, updated_at)
               VALUES (?, ?, ?, ?, ?)
@@ -505,11 +511,33 @@ export async function DELETE(req: Request) {
     if (!id) return NextResponse.json({ ok: false, error: 'ID transaksi tidak valid.' }, { status: 400 });
 
     const existingRes = await db.execute({
-      sql: `SELECT id, cabang, tanggal, jenis, kategori, uraian, nominal, admin
+      sql: `SELECT id, cabang, tanggal, jenis, kategori, uraian, nominal, admin, external_ref
             FROM kas_gudang WHERE id = ? LIMIT 1`,
       args: [id],
     });
     const oldRow = existingRes.rows[0] || null;
+    if (!oldRow) {
+      return NextResponse.json({ ok: false, error: 'Mutasi kas tidak ditemukan.' }, { status: 404 });
+    }
+    if (session.role !== 'PUSAT' && String(oldRow.cabang || '').toUpperCase() !== session.cabang.toUpperCase()) {
+      return NextResponse.json(
+        { ok: false, error: 'Anda tidak dapat menghapus mutasi kas milik cabang lain.' },
+        { status: 403 }
+      );
+    }
+    const extRef = String(oldRow.external_ref || '');
+    if (extRef.startsWith('ARM-MNT-')) {
+      return NextResponse.json(
+        { ok: false, error: 'Mutasi ini berasal dari Perawatan Armada. Hapus melalui tab Armada agar data tetap sinkron.' },
+        { status: 400 }
+      );
+    }
+    if (extRef.startsWith('GAS-')) {
+      return NextResponse.json(
+        { ok: false, error: 'Mutasi otomatis dari sinkronisasi GAS tidak dapat dihapus langsung dari Kas Gudang.' },
+        { status: 400 }
+      );
+    }
 
     await db.execute({ sql: 'DELETE FROM kas_gudang WHERE id = ?', args: [id] });
 

@@ -3,10 +3,20 @@ import { cookies } from 'next/headers';
 import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
 import { COOKIE_NAME, createSessionToken, UserRole, UserSession } from '@/lib/auth';
+import { CAPTCHA_COOKIE, verifyCaptchaToken } from '@/lib/captcha';
 import { ensureAuditSchema, getClientIp, logAudit } from '@/lib/audit';
 
-const CAPTCHA_COOKIE = 'baraka_captcha';
 const VALID_ROLES: UserRole[] = ['PUSAT', 'ADMIN_CABANG', 'STAF_CABANG'];
+
+function clearCaptchaCookie(res: NextResponse) {
+  res.cookies.set(CAPTCHA_COOKIE, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 0,
+  });
+}
 
 export async function POST(req: Request) {
   try {
@@ -16,37 +26,51 @@ export async function POST(req: Request) {
     const userCaptcha = String(captchaAnswer || '').trim();
 
     if (!uname || !pass) {
-      return NextResponse.json(
+      const res = NextResponse.json(
         { ok: false, error: 'Username dan password wajib diisi.' },
         { status: 400 }
       );
+      clearCaptchaCookie(res);
+      return res;
     }
 
-    // Validasi Math CAPTCHA dari cookie httpOnly
+    // Validasi Math CAPTCHA bertanda tangan HMAC (sekali pakai)
     const cookieStore = await cookies();
-    const expectedCaptcha = cookieStore.get(CAPTCHA_COOKIE)?.value;
-    if (!expectedCaptcha || userCaptcha !== expectedCaptcha) {
-      return NextResponse.json(
+    const captchaCookie = cookieStore.get(CAPTCHA_COOKIE)?.value;
+    if (!verifyCaptchaToken(captchaCookie, userCaptcha)) {
+      const res = NextResponse.json(
         { ok: false, error: 'Jawaban keamanan (CAPTCHA) salah atau kedaluwarsa. Silakan coba lagi.' },
         { status: 400 }
       );
+      clearCaptchaCookie(res);
+      return res;
     }
 
     await ensureAuditSchema();
 
-    const res = await db.execute({
+    const dbRes = await db.execute({
       sql: `SELECT id, username, email, email_verified, password_hash, nama, role, cabang FROM users WHERE LOWER(username) = ? LIMIT 1`,
       args: [uname],
     });
 
-    if (res.rows.length === 0) {
-      return NextResponse.json({ ok: false, error: 'Akun tidak ditemukan.' }, { status: 401 });
+    if (dbRes.rows.length === 0) {
+      const res = NextResponse.json(
+        { ok: false, error: 'Username atau password salah.' },
+        { status: 401 }
+      );
+      clearCaptchaCookie(res);
+      return res;
     }
 
-    const row = res.rows[0];
+    const row = dbRes.rows[0];
     const valid = await bcrypt.compare(pass, String(row.password_hash));
     if (!valid) {
-      return NextResponse.json({ ok: false, error: 'Password salah.' }, { status: 401 });
+      const res = NextResponse.json(
+        { ok: false, error: 'Username atau password salah.' },
+        { status: 401 }
+      );
+      clearCaptchaCookie(res);
+      return res;
     }
 
     const rawRole = String(row.role || 'ADMIN_CABANG').trim().toUpperCase() as UserRole;
@@ -55,13 +79,16 @@ export async function POST(req: Request) {
 
     // Blokir login jika akun non-PUSAT memiliki email tetapi belum verifikasi OTP
     if (role !== 'PUSAT' && userEmail && Number(row.email_verified || 0) !== 1) {
-      return NextResponse.json(
+      const res = NextResponse.json(
         {
           ok: false,
-          error: 'Email akun ini belum diverifikasi. Silakan buka link aktivasi di email Anda untuk verifikasi dan membuat password.',
+          error:
+            'Email akun ini belum diverifikasi. Silakan buka link aktivasi di email Anda untuk verifikasi dan membuat password.',
         },
         { status: 403 }
       );
+      clearCaptchaCookie(res);
+      return res;
     }
 
     const sessionPayload: UserSession = {
@@ -84,20 +111,21 @@ export async function POST(req: Request) {
     });
 
     const response = NextResponse.json({ ok: true, user: sessionPayload });
-
-    // Hapus cookie CAPTCHA setelah berhasil login
-    response.cookies.delete(CAPTCHA_COOKIE);
+    clearCaptchaCookie(response);
 
     response.cookies.set(COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
       path: '/',
-      maxAge: 60 * 60 * 12, // 12 jam (atau 60 * 60 * 24 untuk 1 hari)
+      maxAge: 60 * 60 * 12, // 12 jam
     });
 
     return response;
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Gagal login';
-    return NextResponse.json({ ok: false, error: msg }, { status: 500 });
+    const res = NextResponse.json({ ok: false, error: msg }, { status: 500 });
+    clearCaptchaCookie(res);
+    return res;
   }
 }

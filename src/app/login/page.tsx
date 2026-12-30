@@ -95,14 +95,15 @@ export default function LoginPage() {
       const res = await fetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ identifier }),
       });
       const data = await res.json();
       if (!data.ok) {
         setError(data.error || 'Gagal mengirim OTP');
       } else {
-        setResetEmail(data.email || '');
-        setMaskedEmail(data.maskedEmail || data.email || '');
+        setResetEmail('');
+        setMaskedEmail(data.maskedEmail || 'email terdaftar Anda');
         setSuccess(data.message || 'Kode OTP telah dikirim ke email Anda.');
         setMode('reset');
       }
@@ -128,8 +129,8 @@ export default function LoginPage() {
       const res = await fetch('/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
-          email: resetEmail,
           otp,
           newPassword,
         }),

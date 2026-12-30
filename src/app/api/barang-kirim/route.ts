@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { getSession } from '@/lib/auth';
+import { getSession, resolveAllowedCabang, UserSession } from '@/lib/auth';
 import { hitungFeeBarangKirim } from '@/lib/business-rules';
 import { logAudit, getClientIp } from '@/lib/audit';
 
@@ -47,17 +47,8 @@ function formatDateID(iso: string): string {
   return s;
 }
 
-function resolveCabang(user: { role?: string; cabang?: string }, requested?: string | null): string {
-  const reqCab = String(requested || '').trim().toUpperCase();
-  const userCab = String(user.cabang || '').trim().toUpperCase();
-  const isAllAccess =
-    String(user.role || '').toUpperCase() === 'ADMIN_PUSAT' ||
-    String(user.role || '').toUpperCase() === 'SUPERADMIN' ||
-    userCab === 'ALL' ||
-    userCab === 'PUSAT';
-
-  if (isAllAccess) return reqCab || 'ALL';
-  return userCab || reqCab || 'PURWOKERTO';
+function resolveCabang(user: UserSession, requested?: string | null): string {
+  return resolveAllowedCabang(user, requested);
 }
 
 interface BkCols {
@@ -293,8 +284,7 @@ export async function POST(req: NextRequest) {
     }
 
     const existingRes = await db.execute({
-      sql: `SELECT UPPER(${cols.resi}) as resi FROM barang_kirim WHERE cabang = ?`,
-      args: [cabang],
+      sql: `SELECT UPPER(${cols.resi}) as resi FROM barang_kirim`,
     });
     const existingSet = new Set(existingRes.rows.map((r) => String(r.resi || '')));
     const seenBatch = new Set<string>();
@@ -443,6 +433,15 @@ export async function PUT(req: NextRequest) {
       args: [id],
     });
     const oldRow = oldRes.rows[0] || null;
+    if (!oldRow) {
+      return NextResponse.json({ ok: false, error: 'Data barang kirim tidak ditemukan.' }, { status: 404 });
+    }
+    if (user.role !== 'PUSAT' && String(oldRow.cabang || '').toUpperCase() !== user.cabang.toUpperCase()) {
+      return NextResponse.json(
+        { ok: false, error: 'Anda tidak dapat mengedit barang kirim milik cabang lain.' },
+        { status: 403 }
+      );
+    }
 
     await db.execute({
       sql: `UPDATE barang_kirim

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { currentWibMonthISO, todayWibISO } from '@/lib/business-rules';
 
 interface HrTabProps {
   activeCabang: string;
@@ -21,8 +22,8 @@ export default function HrTab({
   const [hrSubTab, setHrSubTab] = useState<'gas_recap' | 'absensi' | 'payroll' | 'karyawan'>(
     isStafOnly ? 'absensi' : 'gas_recap'
   );
-  const [hrPeriode, setHrPeriode] = useState(() => new Date().toISOString().slice(0, 7));
-  const [hrTanggal, setHrTanggal] = useState(() => new Date().toISOString().slice(0, 10));
+  const [hrPeriode, setHrPeriode] = useState(() => currentWibMonthISO());
+  const [hrTanggal, setHrTanggal] = useState(() => todayWibISO());
   const [employees, setEmployees] = useState<any[]>([]);
   const [loadingHr, setLoadingHr] = useState(false);
 
@@ -110,8 +111,8 @@ export default function HrTab({
 
   useEffect(() => {
     loadHr();
-    loadGasHr();
-  }, [loadHr, loadGasHr]);
+    if (!isStafOnly) loadGasHr();
+  }, [loadHr, loadGasHr, isStafOnly]);
 
   useEffect(() => {
     if (isStafOnly && hrSubTab !== 'absensi') {

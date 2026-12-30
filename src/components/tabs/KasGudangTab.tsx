@@ -67,8 +67,8 @@ export default function KasGudangTab({
   });
 
   const [loadingKas, setLoadingKas] = useState(false);
-  const [kasBulan, setKasBulan] = useState(() => new Date().toISOString().slice(0, 7));
-  const [kasTgl, setKasTgl] = useState(() => new Date().toISOString().slice(0, 10));
+  const [kasBulan, setKasBulan] = useState(() => todayWibISO().slice(0, 7));
+  const [kasTgl, setKasTgl] = useState(() => todayWibISO());
   const [kasJenis, setKasJenis] = useState<'KELUAR' | 'SETOR'>('KELUAR');
   const [kasKategori, setKasKategori] = useState('OPERASIONAL');
   const [kasUraian, setKasUraian] = useState('');

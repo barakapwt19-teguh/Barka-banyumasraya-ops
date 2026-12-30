@@ -1,23 +1,31 @@
 import { NextResponse } from 'next/server';
+import { CAPTCHA_COOKIE, createCaptchaChallenge } from '@/lib/captcha';
 
-export const CAPTCHA_COOKIE = 'baraka_captcha';
+export { CAPTCHA_COOKIE };
 
 export async function GET() {
-  const a = Math.floor(Math.random() * 9) + 1; // 1–9
-  const b = Math.floor(Math.random() * 9) + 1; // 1–9
-  const answer = String(a + b);
+  try {
+    const { question, cookieValue } = createCaptchaChallenge();
 
-  const response = NextResponse.json({
-    ok: true,
-    question: `${a} + ${b} = ?`,
-  });
+    const response = NextResponse.json(
+      { ok: true, question },
+      { headers: { 'Cache-Control': 'private, no-store, max-age=0' } }
+    );
 
-  response.cookies.set(CAPTCHA_COOKIE, answer, {
-    httpOnly: true,
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 60 * 5, // berlaku 5 menit
-  });
+    response.cookies.set(CAPTCHA_COOKIE, cookieValue, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 60 * 5, // berlaku 5 menit
+    });
 
-  return response;
+    return response;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Gagal membuat verifikasi keamanan.';
+    return NextResponse.json(
+      { ok: false, error: msg },
+      { status: 500, headers: { 'Cache-Control': 'private, no-store, max-age=0' } }
+    );
+  }
 }

@@ -1,8 +1,8 @@
 'use client';
 
-import React, { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CABANG_LIST } from '@/lib/db';
+import { CABANG_LIST } from '@/lib/constants';
 import { UserSession } from '@/lib/auth';
 import { parseNum } from '@/lib/business-rules';
 import DashboardTab from './tabs/DashboardTab';
@@ -47,10 +47,15 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   );
   const [toast, setToast] = useState<{ msg: string; type: 'ok' | 'err' } | null>(null);
 
-  const notify = (msg: string, type: 'ok' | 'err' = 'ok') => {
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notify = useCallback((msg: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 4000);
-  };
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4000);
+  }, []);
 
   // ================= 0. DASHBOARD UTAMA =================
   
@@ -65,7 +70,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
 
   // Modal Ambil Gudang (AG)
   const [openModalAg, setOpenModalAg] = useState(false);
-  const [agTgl, setAgTgl] = useState(() => new Date().toISOString().slice(0, 10));
+  const [agTgl, setAgTgl] = useState(() => todayWibISO());
   const [agResi, setAgResi] = useState('');
   const [agPenerima, setAgPenerima] = useState('');
   const [agLeadTime, setAgLeadTime] = useState('');
@@ -133,7 +138,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
   
   const [modalLunasItem, setModalLunasItem] = useState<any | null>(null);
   const [tagihanReloadTrigger, setTagihanReloadTrigger] = useState(0);
-  const [lunasTgl, setLunasTgl] = useState(() => new Date().toISOString().slice(0, 10));
+  const [lunasTgl, setLunasTgl] = useState(() => todayWibISO());
   const [lunasNominal, setLunasNominal] = useState('');
   const [lunasMetode, setLunasMetode] = useState('TRANSFER');
   const [lunasKet, setLunasKet] = useState('');
@@ -478,6 +483,42 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
     router.refresh();
   }
 
+  // Penanganan global 401 Unauthorized agar otomatis kembali ke /login saat sesi habis
+  useEffect(() => {
+    const originalFetch = window.fetch.bind(window);
+    let redirecting = false;
+
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await originalFetch(input, init);
+      if (response.status === 401 && !redirecting) {
+        const rawUrl =
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+            ? input.pathname + input.search
+            : input.url;
+        const isSameOriginApi =
+          rawUrl.startsWith('/api/') ||
+          rawUrl.startsWith(window.location.origin + '/api/');
+        const isAuthEndpoint =
+          rawUrl.includes('/api/auth/') && !rawUrl.includes('/api/auth/me');
+
+        if (isSameOriginApi && !isAuthEndpoint) {
+          redirecting = true;
+          notify('Sesi Anda telah berakhir. Mengalihkan ke halaman login...', 'err');
+          window.setTimeout(() => {
+            window.location.replace('/login');
+          }, 400);
+        }
+      }
+      return response;
+    };
+
+    return () => {
+      window.fetch = originalFetch;
+    };
+  }, [notify]);
+
   // Auto Logout jika tidak ada aktivitas selama 10 menit
   useEffect(() => {
     const IDLE_LIMIT_MS = 10 * 60 * 1000; // 10 menit
@@ -686,6 +727,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
             {menuItems
               .filter((item) => {
                 if (item.key === 'penampung' && user?.role !== 'PUSAT') return false;
+                if (item.key === 'laporan' && user?.role === 'STAF_CABANG') return false;
                 return true;
               })
               .map((item) => {
@@ -879,7 +921,7 @@ export default function OpsDashboard({ user }: { user: UserSession }) {
           )}
 
           {/* ==================== 8. LAPORAN BULANAN ==================== */}
-          {activeMenu === 'laporan' && (
+          {activeMenu === 'laporan' && user?.role !== 'STAF_CABANG' && (
             <LaporanTab
               activeCabang={activeCabang}
               CabangSelectorCompact={CabangSelectorCompact}

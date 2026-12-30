@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, CABANG_LIST } from '@/lib/db';
-import { getSession, resolveAllowedCabang } from '@/lib/auth';
+import { canAccessRestricted, getSession, resolveAllowedCabang } from '@/lib/auth';
+import { getClientIp, logAudit } from '@/lib/audit';
 import {
   hitungFeeBarangTerima,
   hitungFeeBarangKirim,
@@ -67,6 +68,9 @@ async function getBarangKirimCols() {
 export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+  if (!canAccessRestricted(session.role)) {
+    return NextResponse.json({ ok: false, error: 'Laporan bulanan hanya dapat diakses oleh Admin Cabang atau PUSAT.' }, { status: 403 });
+  }
 
   await ensureLaporanTables();
 
@@ -522,6 +526,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+  if (!canAccessRestricted(session.role)) {
+    return NextResponse.json({ ok: false, error: 'Akses ditolak.' }, { status: 403 });
+  }
 
   await ensureLaporanTables();
 
@@ -534,10 +541,36 @@ export async function POST(req: Request) {
       const id = Number(body.id || 0);
       if (!id) return NextResponse.json({ ok: false, error: 'ID tidak valid.' }, { status: 400 });
 
+      const oldRes = await db.execute({
+        sql: `SELECT id, cabang, tanggal, kategori, nominal, keterangan FROM laporan_penyesuaian_harian WHERE id = ? LIMIT 1`,
+        args: [id],
+      });
+      const oldRow = oldRes.rows[0] || null;
+      if (!oldRow) {
+        return NextResponse.json({ ok: false, error: 'Item penyesuaian tidak ditemukan.' }, { status: 404 });
+      }
+      if (session.role !== 'PUSAT' && String(oldRow.cabang || '').toUpperCase() !== session.cabang.toUpperCase()) {
+        return NextResponse.json(
+          { ok: false, error: 'Anda tidak dapat menghapus penyesuaian laporan milik cabang lain.' },
+          { status: 403 }
+        );
+      }
+
       await db.execute({
         sql: `DELETE FROM laporan_penyesuaian_harian WHERE id = ?`,
         args: [id],
       });
+
+      await logAudit({
+        user: session,
+        modul: 'LAPORAN',
+        aksi: 'HAPUS',
+        targetId: String(id),
+        ringkasan: `Hapus penyesuaian ${String(oldRow.kategori)} (${String(oldRow.cabang)} • ${String(oldRow.tanggal)}) Rp ${Number(oldRow.nominal || 0).toLocaleString('id-ID')}`,
+        dataLama: oldRow,
+        ipAddress: getClientIp(req),
+      });
+
       return NextResponse.json({ ok: true, message: 'Item penyesuaian berhasil dihapus.' });
     }
 
@@ -556,11 +589,21 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: false, error: 'Nominal penyesuaian tidak boleh 0.' }, { status: 400 });
       }
 
-      await db.execute({
+      const ins = await db.execute({
         sql: `INSERT INTO laporan_penyesuaian_harian
               (cabang, tanggal, kategori, nominal, keterangan, created_at)
               VALUES (?, ?, ?, ?, ?, ?)`,
         args: [targetCab, tanggal, kategori, nominal, keterangan, nowWib],
+      });
+
+      await logAudit({
+        user: session,
+        modul: 'LAPORAN',
+        aksi: 'TAMBAH',
+        targetId: ins.lastInsertRowid ? String(ins.lastInsertRowid) : `${targetCab}:${tanggal}`,
+        ringkasan: `Tambah penyesuaian ${kategori} (${targetCab} • ${tanggal}) Rp ${nominal.toLocaleString('id-ID')}`,
+        dataBaru: { cabang: targetCab, tanggal, kategori, nominal, keterangan },
+        ipAddress: getClientIp(req),
       });
 
       return NextResponse.json({

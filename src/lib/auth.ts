@@ -1,11 +1,8 @@
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 
-const SECRET_KEY = new TextEncoder().encode(
-  process.env.JWT_SECRET || 'baraka-express-banyumas-raya-2026-secret'
-);
-
 export const COOKIE_NAME = 'baraka_session';
+export const RESET_CTX_COOKIE = 'baraka_reset_ctx';
 
 export type UserRole = 'PUSAT' | 'ADMIN_CABANG' | 'STAF_CABANG';
 
@@ -15,6 +12,28 @@ export interface UserSession {
   nama: string;
   role: UserRole;
   cabang: string; // 'ALL' untuk PUSAT, atau nama cabang spesifik
+}
+
+export function getAuthSecretString(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET belum dikonfigurasi di environment variable.');
+  }
+  return secret;
+}
+
+function getJwtSecret(): Uint8Array {
+  return new TextEncoder().encode(getAuthSecretString());
+}
+
+export function getAppBaseUrl(): string {
+  const explicit = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (explicit) return explicit.replace(/\/+$/, '');
+  const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (vercelProd) return `https://${vercelProd.replace(/\/+$/, '')}`;
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) return `https://${vercelUrl.replace(/\/+$/, '')}`;
+  return 'http://localhost:3000';
 }
 
 export const PASSWORD_RULE_MSG =
@@ -35,7 +54,7 @@ export async function createSessionToken(payload: UserSession): Promise<string> 
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('12h')
-    .sign(SECRET_KEY);
+    .sign(getJwtSecret());
 }
 
 export async function getSession(): Promise<UserSession | null> {
@@ -43,8 +62,29 @@ export async function getSession(): Promise<UserSession | null> {
     const cookieStore = await cookies();
     const token = cookieStore.get(COOKIE_NAME)?.value;
     if (!token) return null;
-    const { payload } = await jwtVerify(token, SECRET_KEY);
+    const { payload } = await jwtVerify(token, getJwtSecret());
     return payload as unknown as UserSession;
+  } catch {
+    return null;
+  }
+}
+
+export async function createResetContextToken(email: string): Promise<string> {
+  return await new SignJWT({ email: email.trim().toLowerCase(), purpose: 'RESET_PASSWORD' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime('10m')
+    .sign(getJwtSecret());
+}
+
+export async function verifyResetContextToken(token?: string | null): Promise<string | null> {
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, getJwtSecret());
+    if (payload.purpose !== 'RESET_PASSWORD' || typeof payload.email !== 'string') {
+      return null;
+    }
+    return payload.email.trim().toLowerCase();
   } catch {
     return null;
   }

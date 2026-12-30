@@ -31,6 +31,15 @@ function formatBeratVol(it: BarangTerimaItem) {
   return parts.join(' / ');
 }
 
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export default function BuktiBayarThermalModal({ isOpen, onClose, cabang, items }: Props) {
   const [inputResi, setInputResi] = useState('');
   const [selectedList, setSelectedList] = useState<BarangTerimaItem[]>([]);
@@ -97,15 +106,15 @@ export default function BuktiBayarThermalModal({ isOpen, onClose, cabang, items 
 
     const rowsHtml = selectedList
       .map((it) => {
-        const beratVol = formatBeratVol(it);
-        const pengirimText = it.pengirim ? `${it.pengirim} -> ` : '';
+        const beratVol = escapeHtml(formatBeratVol(it));
+        const pengirimText = it.pengirim ? `${escapeHtml(it.pengirim)} -&gt; ` : '';
         return `
         <div class="item">
-          <div class="resi">${it.no_resi}</div>
-          <div class="penerima">${pengirimText}${it.penerima || '-'}</div>
+          <div class="resi">${escapeHtml(it.no_resi)}</div>
+          <div class="penerima">${pengirimText}${escapeHtml(it.penerima || '-')}</div>
           <div class="row">
             <span>Koli: <b>${Number(it.coly) || 0}</b>${beratVol ? ` | ${beratVol}` : ''}</span>
-            <span><b>${formatRupiah(Number(it.tujuan_nom) || 0)}</b></span>
+            <span><b>${escapeHtml(formatRupiah(Number(it.tujuan_nom) || 0))}</b></span>
           </div>
         </div>
       `;
@@ -175,8 +184,8 @@ export default function BuktiBayarThermalModal({ isOpen, onClose, cabang, items 
       </head>
       <body>
         <div class="center title">BUKTI PEMBAYARAN</div>
-        <div class="center sub">BARAKA EXPRESS - ${cabang}</div>
-        <div class="center sub">${tglCetak} WIB</div>
+        <div class="center sub">BARAKA EXPRESS - ${escapeHtml(cabang)}</div>
+        <div class="center sub">${escapeHtml(tglCetak)} WIB</div>
         <div class="divider"></div>
         ${rowsHtml}
         <div class="divider"></div>
@@ -195,9 +204,9 @@ export default function BuktiBayarThermalModal({ isOpen, onClose, cabang, items 
           Cek Resi & Tarif di "barakaexpress.co.id"
         </div>
         <script>
+          window.onafterprint = function() { window.close(); };
           window.onload = function() {
             window.print();
-            setTimeout(function() { window.close(); }, 300);
           };
         </script>
       </body>
@@ -205,11 +214,13 @@ export default function BuktiBayarThermalModal({ isOpen, onClose, cabang, items 
     `;
 
     const printWin = window.open('', '_blank', 'width=360,height=600');
-    if (printWin) {
-      printWin.document.open();
-      printWin.document.write(html);
-      printWin.document.close();
+    if (!printWin) {
+      setErrorMsg('Popup cetak diblokir browser. Izinkan popup untuk situs ini lalu coba lagi.');
+      return;
     }
+    printWin.document.open();
+    printWin.document.write(html);
+    printWin.document.close();
   }
 
   return (

@@ -17,7 +17,7 @@ export default function LaporanTab({
   todayWibISO,
   notify,
 }: LaporanTabProps) {
-  const [lapBulan, setLapBulan] = useState(() => new Date().toISOString().slice(0, 7));
+  const [lapBulan, setLapBulan] = useState(() => todayWibISO().slice(0, 7));
   const [lapRows, setLapRows] = useState<any[]>([]);
   const [lapDailyRows, setLapDailyRows] = useState<any[]>([]);
   const [lapDailyTotals, setLapDailyTotals] = useState<any>(null);

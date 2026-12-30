@@ -64,6 +64,9 @@ function addDaysISO(iso: string, days: number) {
 export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+  if (session.role !== 'PUSAT') {
+    return NextResponse.json({ ok: false, error: 'Akses khusus PUSAT.' }, { status: 403 });
+  }
 
   await ensurePenampungTable();
 
@@ -228,10 +231,10 @@ export async function GET(req: Request) {
   const pushKewajiban = (cabangName: string, tglTrx: string, nominal: number) => {
     const cab = (cabangName || 'LAINNYA').trim().toUpperCase();
     totalKewajibanBulanIni += nominal;
-    if (hitungLeadTimeHari(tglTrx, todayWib) >= 4) {
+    const dueISO = addDaysISO(tglTrx, 4);
+    if (dueISO <= todayWib) {
       estimasiJatuhTempoSampaiHariIni += nominal;
     }
-    const dueISO = addDaysISO(tglTrx, 4);
     if (dueISO.startsWith(bulan)) {
       const key = `${dueISO}__${cab}`;
       if (!kewajibanByDueCab[key]) {
@@ -354,6 +357,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+  if (session.role !== 'PUSAT') {
+    return NextResponse.json({ ok: false, error: 'Akses khusus PUSAT.' }, { status: 403 });
+  }
 
   await ensurePenampungTable();
 
@@ -410,6 +416,9 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+  if (session.role !== 'PUSAT') {
+    return NextResponse.json({ ok: false, error: 'Akses khusus PUSAT.' }, { status: 403 });
+  }
 
   try {
     const { searchParams } = new URL(req.url);

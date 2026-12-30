@@ -1,8 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { getSession } from '@/lib/auth';
 import { ensureAuditSchema } from '@/lib/audit';
 
 export async function GET(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+  if (session.role !== 'PUSAT') {
+    return NextResponse.json({ ok: false, error: 'Akses khusus PUSAT.' }, { status: 403 });
+  }
+
   try {
     await ensureAuditSchema();
 
@@ -13,8 +20,9 @@ export async function GET(req: NextRequest) {
     const modul = (searchParams.get('modul') || 'ALL').trim().toUpperCase();
     const aksi = (searchParams.get('aksi') || 'ALL').trim().toUpperCase();
     const q = (searchParams.get('q') || '').trim().toLowerCase();
-    const limitRaw = Number(searchParams.get('limit') || 200);
-    const limit = Math.min(Math.max(limitRaw, 20), 500);
+    const limitParsed = Number(searchParams.get('limit') || 200);
+    const limitRaw = Number.isFinite(limitParsed) ? limitParsed : 200;
+    const limit = Math.min(Math.max(Math.trunc(limitRaw), 20), 500);
 
     const conditions: string[] = [];
     const args: (string | number)[] = [];
@@ -69,20 +77,25 @@ export async function GET(req: NextRequest) {
       ok: true,
       rows: result.rows || [],
     });
-  } catch (err: any) {
-    return NextResponse.json(
-      { ok: false, error: err?.message || 'Gagal memuat audit log' },
-      { status: 500 }
-    );
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Gagal memuat audit log';
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
 
 export async function DELETE(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+  if (session.role !== 'PUSAT') {
+    return NextResponse.json({ ok: false, error: 'Akses khusus PUSAT.' }, { status: 403 });
+  }
+
   try {
     await ensureAuditSchema();
 
     const { searchParams } = new URL(req.url);
-    const days = Math.max(30, Number(searchParams.get('olderThanDays') || 180));
+    const rawDays = Number(searchParams.get('olderThanDays') || 180);
+    const days = Math.max(30, Number.isFinite(rawDays) ? Math.trunc(rawDays) : 180);
 
     const result = await db.execute({
       sql: `DELETE FROM audit_logs WHERE created_at < datetime('now', '+7 hours', ?)`,
@@ -94,10 +107,8 @@ export async function DELETE(req: NextRequest) {
       deleted: Number(result.rowsAffected || 0),
       message: `Berhasil membersihkan log yang lebih lama dari ${days} hari.`,
     });
-  } catch (err: any) {
-    return NextResponse.json(
-      { ok: false, error: err?.message || 'Gagal membersihkan log lama' },
-      { status: 500 }
-    );
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Gagal membersihkan log lama';
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

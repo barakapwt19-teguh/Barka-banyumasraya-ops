@@ -1,7 +1,8 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
-import { getSession, isStrongPassword, PASSWORD_RULE_MSG, UserRole } from '@/lib/auth';
+import { getAppBaseUrl, getSession, isStrongPassword, PASSWORD_RULE_MSG, UserRole } from '@/lib/auth';
 import { ensureAuditSchema, getClientIp, logAudit } from '@/lib/audit';
 import { createAndSaveOtp, sendOtpEmail } from '@/lib/email-otp';
 
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
     // 1. Ganti Password User (sendiri atau oleh Pusat)
     if (action === 'CHANGE_PASSWORD') {
       const targetId = Number(body.userId || session.id);
-      const newPassword = String(body.newPassword || '').trim();
+      const newPassword = String(body.newPassword || '');
 
       if (!isStrongPassword(newPassword)) {
         return NextResponse.json({ ok: false, error: PASSWORD_RULE_MSG }, { status: 400 });
@@ -105,11 +106,19 @@ export async function POST(req: Request) {
       const rawRole = String(body.role || 'ADMIN_CABANG').trim().toUpperCase() as UserRole;
       const role: UserRole = VALID_ROLES.includes(rawRole) ? rawRole : 'ADMIN_CABANG';
       const cabang = role === 'PUSAT' ? 'ALL' : String(body.cabang || 'PURWOKERTO').trim().toUpperCase();
-      const password = String(body.password || 'Baraka2026').trim();
+      const rawPassword = String(body.password || '');
+      const password = rawPassword || (email ? `${crypto.randomBytes(12).toString('base64url')}Aa1` : '');
 
       if (!username || !nama) {
         return NextResponse.json(
           { ok: false, error: 'Username dan nama lengkap wajib diisi.' },
+          { status: 400 }
+        );
+      }
+
+      if (!password) {
+        return NextResponse.json(
+          { ok: false, error: 'Password wajib diisi jika email aktivasi tidak dicantumkan.' },
           { status: 400 }
         );
       }
@@ -131,11 +140,7 @@ export async function POST(req: Request) {
       if (cleanEmail && newUserId) {
         try {
           const code = await createAndSaveOtp(newUserId, cleanEmail, 'VERIFY_EMAIL');
-          const origin =
-            req.headers.get('origin') ||
-            process.env.NEXT_PUBLIC_APP_URL ||
-            'http://localhost:3000';
-          const activateUrl = `${origin}/activate?email=${encodeURIComponent(cleanEmail)}`;
+          const activateUrl = `${getAppBaseUrl()}/activate?email=${encodeURIComponent(cleanEmail)}`;
 
           await sendOtpEmail({
             to: cleanEmail,

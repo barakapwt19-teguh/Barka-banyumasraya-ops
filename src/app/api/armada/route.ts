@@ -189,6 +189,27 @@ export async function POST(req: Request) {
         );
       }
 
+      if (sumberDana === 'KAS_PENAMPUNG' && session.role !== 'PUSAT') {
+        return NextResponse.json(
+          { ok: false, error: 'Hanya akun PUSAT yang dapat membebankan perawatan ke Kas Penampung.' },
+          { status: 403 }
+        );
+      }
+
+      if (session.role !== 'PUSAT') {
+        const ownerRes = await db.execute({
+          sql: `SELECT cabang FROM armada WHERE nopol = ? LIMIT 1`,
+          args: [nopol],
+        });
+        const ownerRow = ownerRes.rows[0];
+        if (ownerRow && String(ownerRow.cabang || '').toUpperCase() !== session.cabang.toUpperCase()) {
+          return NextResponse.json(
+            { ok: false, error: 'Unit armada ini milik cabang lain.' },
+            { status: 403 }
+          );
+        }
+      }
+
       const ref = `ARM-MNT-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const uraianKas = `[ARMADA] ${nopol} • ${kategori}: ${uraian}${bengkel ? ` (${bengkel})` : ''}`;
 
@@ -304,6 +325,13 @@ export async function POST(req: Request) {
     });
     const oldRow = oldRes.rows[0] || null;
 
+    if (oldRow && session.role !== 'PUSAT' && String(oldRow.cabang || '').toUpperCase() !== session.cabang.toUpperCase()) {
+      return NextResponse.json(
+        { ok: false, error: 'Anda tidak dapat mengubah unit armada milik cabang lain.' },
+        { status: 403 }
+      );
+    }
+
     await db.execute({
       sql: `INSERT INTO armada (cabang, nopol, jenis_kendaraan, tgl_kir, tgl_pajak, tgl_stnk, keterangan)
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -370,6 +398,19 @@ export async function DELETE(req: Request) {
         return NextResponse.json({ ok: false, error: 'Data tidak ditemukan.' }, { status: 404 });
       }
 
+      if (session.role !== 'PUSAT' && String(row.cabang || '').toUpperCase() !== session.cabang.toUpperCase()) {
+        return NextResponse.json(
+          { ok: false, error: 'Anda tidak dapat menghapus histori perawatan cabang lain.' },
+          { status: 403 }
+        );
+      }
+      if (String(row.sumber_dana || '').toUpperCase() === 'KAS_PENAMPUNG' && session.role !== 'PUSAT') {
+        return NextResponse.json(
+          { ok: false, error: 'Histori yang dibebankan ke Kas Penampung hanya dapat dihapus oleh PUSAT.' },
+          { status: 403 }
+        );
+      }
+
       const ref = String(row.external_ref || '');
       const sumber = String(row.sumber_dana || '');
       const stmts: any[] = [{ sql: `DELETE FROM armada_maintenance WHERE id = ?`, args: [id] }];
@@ -410,6 +451,15 @@ export async function DELETE(req: Request) {
       args: [id],
     });
     const oldRow = oldRes.rows[0] || null;
+    if (!oldRow) {
+      return NextResponse.json({ ok: false, error: 'Data armada tidak ditemukan.' }, { status: 404 });
+    }
+    if (session.role !== 'PUSAT' && String(oldRow.cabang || '').toUpperCase() !== session.cabang.toUpperCase()) {
+      return NextResponse.json(
+        { ok: false, error: 'Anda tidak dapat menghapus unit armada milik cabang lain.' },
+        { status: 403 }
+      );
+    }
 
     await db.execute({ sql: `DELETE FROM armada WHERE id = ?`, args: [id] });
 

@@ -137,12 +137,6 @@ export async function POST(req: Request) {
       inserted,
       message: `${inserted} resi barang terima berhasil disimpan.`,
     });
-
-    return NextResponse.json({
-      ok: true,
-      inserted,
-      message: `${inserted} resi barang terima berhasil disimpan.`,
-    });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Gagal menyimpan manifes';
     return NextResponse.json({ ok: false, error: msg }, { status: 500 });
@@ -182,6 +176,15 @@ export async function PUT(req: Request) {
       args: [id],
     });
     const oldRow = oldRes.rows[0] || null;
+    if (!oldRow) {
+      return NextResponse.json({ ok: false, error: 'Data resi tidak ditemukan.' }, { status: 404 });
+    }
+    if (session.role !== 'PUSAT' && String(oldRow.cabang || '').toUpperCase() !== session.cabang.toUpperCase()) {
+      return NextResponse.json(
+        { ok: false, error: 'Anda tidak dapat mengedit resi milik cabang lain.' },
+        { status: 403 }
+      );
+    }
 
     await db.execute({
       sql: `UPDATE manifes_terima

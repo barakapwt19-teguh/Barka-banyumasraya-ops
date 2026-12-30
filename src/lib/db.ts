@@ -1,15 +1,5 @@
 import { createClient, Client } from '@libsql/client';
-
-export const CABANG_LIST = [
-  'PURWOKERTO',
-  'CILACAP',
-  'PURBALINGGA',
-  'BANJARNEGARA',
-  'KEBUMEN',
-  'BANYUMAS SELATAN',
-] as const;
-
-export type CabangName = (typeof CABANG_LIST)[number];
+export { CABANG_LIST, type CabangName } from './constants';
 
 let _client: Client | null = null;
 

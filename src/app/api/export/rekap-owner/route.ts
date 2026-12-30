@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { db, CABANG_LIST } from '@/lib/db';
 import {
@@ -23,10 +24,20 @@ async function getBarangKirimCols() {
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
-  const token = searchParams.get('token') || '';
+  const authHeader = req.headers.get('authorization') || '';
+  const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : '';
+  const token = bearerToken || searchParams.get('token') || '';
   const expectedToken = process.env.OWNER_REPORT_TOKEN || '';
+  const tokenBuf = Buffer.from(token);
+  const expBuf = Buffer.from(expectedToken);
+  const validToken =
+    expectedToken.length > 0 &&
+    tokenBuf.length === expBuf.length &&
+    crypto.timingSafeEqual(tokenBuf, expBuf);
 
-  if (!expectedToken || token !== expectedToken) {
+  if (!validToken) {
     return NextResponse.json(
       { ok: false, error: 'Unauthorized: token tidak valid.' },
       { status: 401 }

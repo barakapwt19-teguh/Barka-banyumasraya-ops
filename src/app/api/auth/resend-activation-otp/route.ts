@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { getAppBaseUrl } from '@/lib/auth';
 import { ensureAuditSchema, getClientIp, logAudit } from '@/lib/audit';
-import { createAndSaveOtp, sendOtpEmail } from '@/lib/email-otp';
+import { createAndSaveOtp, getOtpCooldownSeconds, sendOtpEmail } from '@/lib/email-otp';
 
 export async function POST(req: Request) {
   try {
@@ -39,12 +40,19 @@ export async function POST(req: Request) {
       );
     }
 
+    const cooldown = await getOtpCooldownSeconds(cleanEmail, 'VERIFY_EMAIL');
+    if (cooldown > 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Mohon tunggu ${cooldown} detik sebelum meminta kode OTP baru.`,
+        },
+        { status: 429 }
+      );
+    }
+
     const code = await createAndSaveOtp(Number(row.id), cleanEmail, 'VERIFY_EMAIL');
-    const origin =
-      req.headers.get('origin') ||
-      process.env.NEXT_PUBLIC_APP_URL ||
-      'http://localhost:3000';
-    const activateUrl = `${origin}/activate?email=${encodeURIComponent(cleanEmail)}`;
+    const activateUrl = `${getAppBaseUrl()}/activate?email=${encodeURIComponent(cleanEmail)}`;
 
     await sendOtpEmail({
       to: cleanEmail,

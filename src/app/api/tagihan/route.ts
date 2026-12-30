@@ -367,28 +367,125 @@ export async function POST(req: Request) {
     await ensurePaymentDetailSchema();
 
     const body = await req.json();
-    const cab = resolveAllowedCabang(session, body.cabang);
-    const targetCab = cab === 'ALL' ? 'PURWOKERTO' : cab;
     const resi = String(body.resi || '').trim().toUpperCase();
     const tglLunas = normalizeDateISO(body.tglLunas);
     const nominalBayar = parseNum(body.nominalBayar);
     const metodeBayar = String(body.metodeBayar || 'TRANSFER').trim().toUpperCase();
-    const customer = String(body.customer || '').trim().toUpperCase();
-    const nominalTagihan = parseNum(body.nominalTagihan);
-    const sumber = String(body.sumber || 'DISTRIBUSI').trim().toUpperCase();
     const keterangan = String(body.keterangan || '').trim();
+    const reqSumber = String(body.sumber || '').trim().toUpperCase();
 
     if (!resi || !tglLunas || nominalBayar <= 0) {
       return NextResponse.json(
-        { ok: false, error: 'Resi, tanggal bayar, dan nominal wajib diisi.' },
+        { ok: false, error: 'Resi, tanggal bayar, dan nominal (> 0) wajib diisi.' },
+        { status: 400 }
+      );
+    }
+    if (!['TUNAI', 'TRANSFER'].includes(metodeBayar)) {
+      return NextResponse.json(
+        { ok: false, error: 'Metode bayar harus TUNAI atau TRANSFER.' },
         { status: 400 }
       );
     }
 
-    // Jika resi ini sebelumnya sudah punya data lama di pelunasan_tagihan tapi belum ada di tabel detail,
-    // pindahkan dulu data lama tersebut ke tabel detail agar tidak hilang saat ditambah pembayaran baru.
-    const existingDetail = await db.execute({
-      sql: `SELECT COUNT(*) AS cnt FROM pelunasan_tagihan_detail WHERE UPPER(no_resi) = ?`,
+    // Lookup nominal tagihan & pemilik cabang LANGSUNG dari database (jangan percaya input client)
+    const normCabangPost = (raw: unknown) => {
+      const s = String(raw || '').replace(/\./g, '').trim().toUpperCase();
+      if (s.includes('PWT') || s.includes('PURWOKERTO')) return 'PURWOKERTO';
+      if (s.includes('PBG') || s.includes('PURBALINGGA')) return 'PURBALINGGA';
+      if (s.includes('BNR') || s.includes('BANJARNEGARA')) return 'BANJARNEGARA';
+      if (s.includes('CLP') || s.includes('CILACAP')) return 'CILACAP';
+      if (s.includes('KBM') || s.includes('KEBUMEN')) return 'KEBUMEN';
+      if (s.includes('BMS') || s.includes('BANYUMAS')) return 'BANYUMAS SELATAN';
+      return s || 'PURWOKERTO';
+    };
+
+    const bkCols = await getBarangKirimCols();
+    let foundTagihan: { cabang: string; nominalTagihan: number; sumber: string; customer: string } | null = null;
+
+    const distLookup = await db.execute({
+      sql: `SELECT cabang, tujuan_nom, penerima, penerima_aktual
+            FROM distribusi
+            WHERE UPPER(no_resi) = ? AND UPPER(bayar) = 'TAGIHAN'
+            LIMIT 1`,
+      args: [resi],
+    });
+    if (distLookup.rows.length > 0 && reqSumber !== 'BARANG KIRIM') {
+      const r = distLookup.rows[0];
+      foundTagihan = {
+        cabang: String(r.cabang || '').trim().toUpperCase(),
+        nominalTagihan: Number(r.tujuan_nom || 0),
+        sumber: 'DISTRIBUSI',
+        customer: String(r.penerima || r.penerima_aktual || body.customer || '').trim().toUpperCase(),
+      };
+    }
+
+    if (!foundTagihan && bkCols && bkCols.hasBayar) {
+      const bkLookup = await db.execute({
+        sql: `SELECT cabang, tunai, pengirim
+              FROM barang_kirim
+              WHERE UPPER(${bkCols.resi}) = ? AND tunai > 0 AND UPPER(bayar) = 'TAGIHAN'
+              LIMIT 1`,
+        args: [resi],
+      });
+      if (bkLookup.rows.length > 0) {
+        const r = bkLookup.rows[0];
+        foundTagihan = {
+          cabang: String(r.cabang || '').trim().toUpperCase(),
+          nominalTagihan: Number(r.tunai || 0),
+          sumber: 'BARANG KIRIM',
+          customer: String(r.pengirim || body.customer || '').trim().toUpperCase(),
+        };
+      }
+    }
+
+    if (!foundTagihan) {
+      try {
+        const saLookup = await db.execute({
+          sql: `SELECT kategori, cabang, nama, nominal_cash
+                FROM saldo_awal_migrasi
+                WHERE UPPER(kategori) IN ('TAGIHAN_DISTRIBUSI', 'TAGIHAN_KIRIM')
+                  AND UPPER(COALESCE(ref_kode, '')) = ?
+                LIMIT 1`,
+          args: [resi],
+        });
+        if (saLookup.rows.length > 0) {
+          const r = saLookup.rows[0];
+          foundTagihan = {
+            cabang: normCabangPost(r.cabang),
+            nominalTagihan: Number(r.nominal_cash || 0),
+            sumber: String(r.kategori || '').toUpperCase() === 'TAGIHAN_KIRIM' ? 'BARANG KIRIM' : 'DISTRIBUSI',
+            customer: String(r.nama || body.customer || '').trim().toUpperCase(),
+          };
+        }
+      } catch {
+        // Abaikan jika tabel saldo_awal_migrasi belum ada
+      }
+    }
+
+    if (!foundTagihan || foundTagihan.nominalTagihan <= 0) {
+      return NextResponse.json(
+        { ok: false, error: `Tagihan aktif untuk resi ${resi} tidak ditemukan.` },
+        { status: 404 }
+      );
+    }
+
+    if (session.role !== 'PUSAT' && foundTagihan.cabang !== session.cabang.toUpperCase()) {
+      return NextResponse.json(
+        { ok: false, error: 'Anda tidak memiliki akses untuk melunasi tagihan cabang lain.' },
+        { status: 403 }
+      );
+    }
+
+    const targetCab = foundTagihan.cabang;
+    const nominalTagihan = foundTagihan.nominalTagihan;
+    const sumber = foundTagihan.sumber;
+    const customer = foundTagihan.customer;
+
+    const existingDetailRes = await db.execute({
+      sql: `SELECT tgl_bayar, nominal_bayar, metode_bayar, keterangan
+            FROM pelunasan_tagihan_detail
+            WHERE UPPER(no_resi) = ?
+            ORDER BY tgl_bayar ASC, id ASC`,
       args: [resi],
     });
     const oldRes = await db.execute({
@@ -398,8 +495,55 @@ export async function POST(req: Request) {
     });
     const oldRow = oldRes.rows[0] || null;
 
-    if (Number(existingDetail.rows[0]?.cnt || 0) === 0 && oldRow && Number(oldRow.nominal_bayar || 0) > 0) {
-      await db.execute({
+    const needCopyLegacy =
+      existingDetailRes.rows.length === 0 && Boolean(oldRow) && Number(oldRow?.nominal_bayar || 0) > 0;
+
+    const priorPayments = needCopyLegacy
+      ? [
+          {
+            tgl_bayar: String(oldRow!.tgl_lunas || tglLunas),
+            nominal_bayar: Number(oldRow!.nominal_bayar || 0),
+            metode_bayar: String(oldRow!.metode_bayar || 'TUNAI').toUpperCase(),
+          },
+        ]
+      : existingDetailRes.rows.map((r) => ({
+          tgl_bayar: String(r.tgl_bayar || ''),
+          nominal_bayar: Number(r.nominal_bayar || 0),
+          metode_bayar: String(r.metode_bayar || '').toUpperCase(),
+        }));
+
+    const alreadyPaid = priorPayments.reduce((sum, r) => sum + r.nominal_bayar, 0);
+    const remainingBefore = Math.max(0, nominalTagihan - alreadyPaid);
+    if (remainingBefore <= 0) {
+      return NextResponse.json(
+        { ok: false, error: `Tagihan resi ${resi} sudah LUNAS.` },
+        { status: 400 }
+      );
+    }
+    if (nominalBayar > remainingBefore) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Nominal bayar melebihi sisa tagihan (Rp ${remainingBefore.toLocaleString('id-ID')}).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const allAfter = [
+      ...priorPayments,
+      { tgl_bayar: tglLunas, nominal_bayar: nominalBayar, metode_bayar: metodeBayar },
+    ].sort((a, b) => a.tgl_bayar.localeCompare(b.tgl_bayar));
+
+    const totalBayar = allAfter.reduce((sum, r) => sum + r.nominal_bayar, 0);
+    const metodeGabungan = Array.from(new Set(allAfter.map((r) => r.metode_bayar))).join(' + ');
+    const tglTerakhir = allAfter[allAfter.length - 1]?.tgl_bayar || tglLunas;
+    const statusAkhir = totalBayar >= nominalTagihan ? 'LUNAS' : 'SEBAGIAN';
+    const sisa = Math.max(0, nominalTagihan - totalBayar);
+
+    const stmts: { sql: string; args: (string | number)[] }[] = [];
+    if (needCopyLegacy && oldRow) {
+      stmts.push({
         sql: `INSERT INTO pelunasan_tagihan_detail (no_resi, cabang, tgl_bayar, nominal_bayar, metode_bayar, keterangan, admin)
               VALUES (?, ?, ?, ?, ?, ?, ?)`,
         args: [
@@ -413,36 +557,16 @@ export async function POST(req: Request) {
         ],
       });
     }
-
-    // Tambahkan pembayaran baru ke tabel detail
-    await db.execute({
+    stmts.push({
       sql: `INSERT INTO pelunasan_tagihan_detail (no_resi, cabang, tgl_bayar, nominal_bayar, metode_bayar, keterangan, admin)
             VALUES (?, ?, ?, ?, ?, ?, ?)`,
       args: [resi, targetCab, tglLunas, nominalBayar, metodeBayar, keterangan, session.nama],
     });
-
-    // Hitung ulang total akumulasi pembayaran & metode gabungan
-    const aggRes = await db.execute({
-      sql: `SELECT tgl_bayar, nominal_bayar, metode_bayar, keterangan
-            FROM pelunasan_tagihan_detail
-            WHERE UPPER(no_resi) = ?
-            ORDER BY tgl_bayar ASC, id ASC`,
-      args: [resi],
-    });
-    const totalBayar = aggRes.rows.reduce((sum, r) => sum + Number(r.nominal_bayar || 0), 0);
-    const metodeGabungan = Array.from(
-      new Set(aggRes.rows.map((r) => String(r.metode_bayar || '').toUpperCase()))
-    ).join(' + ');
-    const lastRow = aggRes.rows[aggRes.rows.length - 1];
-    const tglTerakhir = String(lastRow?.tgl_bayar || tglLunas);
-    const statusAkhir = totalBayar >= nominalTagihan ? 'LUNAS' : 'SEBAGIAN';
-    const sisa = Math.max(0, nominalTagihan - totalBayar);
-
-    // Sinkronkan ringkasan ke tabel utama pelunasan_tagihan
-    await db.execute({
+    stmts.push({
       sql: `INSERT INTO pelunasan_tagihan (cabang, no_resi, customer, nominal_tagihan, nominal_bayar, tgl_lunas, metode_bayar, keterangan, admin)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(no_resi) DO UPDATE SET
+              nominal_tagihan = excluded.nominal_tagihan,
               nominal_bayar = excluded.nominal_bayar,
               tgl_lunas = excluded.tgl_lunas,
               metode_bayar = excluded.metode_bayar,
@@ -459,6 +583,8 @@ export async function POST(req: Request) {
         session.nama,
       ],
     });
+
+    await db.batch(stmts, 'write');
 
     await logAudit({
       user: session,

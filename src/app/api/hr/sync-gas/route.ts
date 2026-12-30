@@ -1,6 +1,7 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { getSession, resolveAllowedCabang } from '@/lib/auth';
+import { canAccessRestricted, getSession, resolveAllowedCabang } from '@/lib/auth';
 import { normalizeDateISO, parseNum } from '@/lib/business-rules';
 
 function isDummyCabang(raw: unknown): boolean {
@@ -27,7 +28,10 @@ function normalizeGasCabang(raw: unknown): string {
   return map[s] || s || 'PURWOKERTO';
 }
 
+let gasSyncTablesReady = false;
+
 async function ensureGasSyncTables() {
+  if (gasSyncTablesReady) return;
   await db.batch(
     [
       // 1. Rekap Payroll Mingguan
@@ -193,12 +197,17 @@ async function ensureGasSyncTables() {
       'write'
     );
   }
+
+  gasSyncTablesReady = true;
 }
 
 // GET: Ambil seluruh rekap GAS untuk Tab HR
 export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+  if (!canAccessRestricted(session.role)) {
+    return NextResponse.json({ ok: false, error: 'Data rekap HR & Payroll hanya dapat diakses oleh Admin Cabang atau PUSAT.' }, { status: 403 });
+  }
 
   await ensureGasSyncTables();
 
@@ -296,10 +305,14 @@ export async function GET(req: Request) {
 
 // POST: Webhook penerima data dari Google Apps Script
 export async function POST(req: Request) {
-  const secret = process.env.GAS_SYNC_SECRET;
+  const secret = process.env.GAS_SYNC_SECRET || '';
   const incomingKey = req.headers.get('x-api-key') || '';
+  const keyBuf = Buffer.from(incomingKey);
+  const secBuf = Buffer.from(secret);
+  const validKey =
+    secret.length > 0 && keyBuf.length === secBuf.length && crypto.timingSafeEqual(keyBuf, secBuf);
 
-  if (!secret || incomingKey !== secret) {
+  if (!validKey) {
     return NextResponse.json({ ok: false, error: 'Invalid API Key' }, { status: 401 });
   }
 

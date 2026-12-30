@@ -1,24 +1,101 @@
+export function todayWibISO(): string {
+  return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+export function currentWibMonthISO(): string {
+  return todayWibISO().slice(0, 7);
+}
+
 export function parseNum(val: unknown): number {
-  if (typeof val === 'number') return isNaN(val) ? 0 : val;
-  const s = String(val ?? '').trim();
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  let s = String(val ?? '').trim();
   if (!s || s === '-') return 0;
-  // Format ribuan Indonesia (titik pemisah ribuan, koma desimal)
-  const cleaned = s.replace(/\./g, '').replace(',', '.').replace(/[^0-9.-]/g, '');
-  const n = parseFloat(cleaned);
-  return isNaN(n) ? 0 : n;
+
+  // Dukung negatif dalam tanda kurung seperti (50.000)
+  const isParenNeg = /^\(.*\)$/.test(s);
+  if (isParenNeg) s = s.slice(1, -1).trim();
+  const isNeg = isParenNeg || s.startsWith('-');
+
+  // Buang simbol mata uang / spasi / huruf, sisakan angka, titik, koma
+  const numPart = s.replace(/[^0-9.,]/g, '');
+  if (!numPart) return 0;
+
+  let normalized = numPart;
+  const hasDot = numPart.includes('.');
+  const hasComma = numPart.includes(',');
+
+  if (hasDot && hasComma) {
+    // Separator terakhir adalah pemisah desimal
+    if (numPart.lastIndexOf(',') > numPart.lastIndexOf('.')) {
+      // Format ID: 1.250,50
+      normalized = numPart.replace(/\./g, '').replace(',', '.');
+    } else {
+      // Format US: 1,250.50
+      normalized = numPart.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    const commaCount = (numPart.match(/,/g) || []).length;
+    if (commaCount === 1 && !/,\d{3}$/.test(numPart)) {
+      normalized = numPart.replace(',', '.');
+    } else if (commaCount === 1 && /^0,\d+$/.test(numPart)) {
+      normalized = numPart.replace(',', '.');
+    } else {
+      normalized = numPart.replace(/,/g, '');
+    }
+  } else if (hasDot) {
+    const dotCount = (numPart.match(/\./g) || []).length;
+    if (dotCount > 1) {
+      // Format ribuan ID: 1.000.000
+      normalized = numPart.replace(/\./g, '');
+    } else if (/^0\.\d+$/.test(numPart)) {
+      // Desimal < 1 seperti 0.125 (m3 / kg)
+      normalized = numPart;
+    } else if (/\.\d{3}$/.test(numPart)) {
+      // Ribuan ID tunggal seperti 1.500 / 25.000 / 100.000
+      normalized = numPart.replace(/\./g, '');
+    } else {
+      // Desimal standar seperti 12.5 / 3.75
+      normalized = numPart;
+    }
+  }
+
+  const n = parseFloat(normalized);
+  if (!Number.isFinite(n)) return 0;
+  return isNeg ? -n : n;
 }
 
 // Konversi DD/MM/YYYY atau ISO ke format standar YYYY-MM-DD agar mudah di-index & diurutkan di SQL
 export function normalizeDateISO(val: unknown): string {
   const s = String(val ?? '').trim();
   if (!s) return '';
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    const iso = s.slice(0, 10);
+    const [y, mo, d] = iso.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (
+      dt.getUTCFullYear() !== y ||
+      dt.getUTCMonth() + 1 !== mo ||
+      dt.getUTCDate() !== d
+    ) {
+      return '';
+    }
+    return iso;
+  }
   const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
   if (!m) return s;
-  const dd = m[1].padStart(2, '0');
-  const mm = m[2].padStart(2, '0');
-  const yyyy = m[3].length === 2 ? `20${m[3]}` : m[3];
-  return `${yyyy}-${mm}-${dd}`;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3].length === 2 ? `20${m[3]}` : m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return '';
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() + 1 !== month ||
+    dt.getUTCDate() !== day
+  ) {
+    return '';
+  }
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 export function formatDateID(isoDate: string): string {

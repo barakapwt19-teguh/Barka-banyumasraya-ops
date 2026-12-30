@@ -11,7 +11,7 @@ export async function POST(req: Request) {
     const { email, otp, newPassword } = await req.json();
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanOtp = String(otp || '').trim();
-    const pass = String(newPassword || '').trim();
+    const pass = String(newPassword || '');
 
     if (!cleanEmail || !cleanOtp || !pass) {
       return NextResponse.json(

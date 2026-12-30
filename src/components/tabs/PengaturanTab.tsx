@@ -633,8 +633,8 @@ export default function PengaturanTab({
             <div>
               <p className="font-extrabold text-sky-950">⏱️ Persentase Lead Time</p>
               <p className="text-[10.5px] text-slate-600 mt-0.5">
-                1–2 Hr: <strong>100%</strong> • 3 Hr: <strong>50%</strong> • 4 Hr: <strong>0%</strong> • 5 Hr:{' '}
-                <strong>-25%</strong> • 6 Hr: <strong>-50%</strong> • &ge;7 Hr: <strong>-100%</strong>
+                1 Hr: <strong>22%</strong> • 2 Hr: <strong>18%</strong> • 3 Hr: <strong>15%</strong> • 4 Hr:{' '}
+                <strong>11%</strong> • 5 Hr: <strong>6%</strong> • &ge;6 Hr seterusnya: <strong>0 - 1%</strong>
               </p>
             </div>
             <div>
