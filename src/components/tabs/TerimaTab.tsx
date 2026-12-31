@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import BuktiBayarThermalModal from '@/components/BuktiBayarThermalModal';
+import { parseDecimal } from '@/lib/business-rules';
 
 interface TerimaTabProps {
   activeCabang: string;
@@ -95,8 +96,8 @@ export default function TerimaTab({
         const rawVa = ov.va !== undefined ? ov.va : c[offset + 12] ?? '';
 
         const numColy = parseNum(rawColy);
-        const numKg = parseNum(rawKg);
-        const numM3 = parseNum(rawM3);
+        const numKg = parseDecimal(rawKg);
+        const numM3 = parseDecimal(rawM3);
         const numTunai = parseNum(rawTunai);
         const numTujuan = parseNum(rawTujuan);
         const numVa = parseNum(rawVa);

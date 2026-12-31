@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { parseDecimal } from '@/lib/business-rules';
 
 interface KirimTabProps {
   activeCabang: string;
@@ -133,8 +134,8 @@ export default function KirimTab({
         const ket = ov.ket !== undefined ? ov.ket : c[14] || '';
 
         const numPartai = parseNum(partai);
-        const numKg = Number(String(kg).replace(/\./g, '').replace(',', '.')) || 0;
-        const numM3 = Number(String(m3).replace(/\./g, '').replace(',', '.')) || 0;
+        const numKg = parseDecimal(kg);
+        const numM3 = parseDecimal(m3);
         const numTunai = parseNum(tunai);
         const numTujuan = parseNum(tujuanNom);
         const numVa = parseNum(va);

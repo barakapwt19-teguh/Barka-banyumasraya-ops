@@ -64,6 +64,37 @@ export function parseNum(val: unknown): number {
   return isNeg ? -n : n;
 }
 
+/**
+ * Khusus parsing angka desimal (M3, KG, Coly).
+ * - "0,198" / "0.198" -> 0.198
+ * - "1,824" / "1.824" -> 1.824 (selalu dianggap desimal, bukan ribuan)
+ * - "1.250,50" -> 1250.5
+ */
+export function parseDecimal(val: unknown): number {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  let s = String(val ?? '').trim();
+  if (!s || s === '-') return 0;
+
+  const isNeg = s.startsWith('-');
+  const numPart = s.replace(/[^0-9.,]/g, '');
+  if (!numPart) return 0;
+
+  let normalized = numPart;
+  if (numPart.includes(',') && numPart.includes('.')) {
+    if (numPart.lastIndexOf(',') > numPart.lastIndexOf('.')) {
+      normalized = numPart.replace(/\./g, '').replace(',', '.');
+    } else {
+      normalized = numPart.replace(/,/g, '');
+    }
+  } else if (numPart.includes(',')) {
+    normalized = numPart.replace(',', '.');
+  }
+
+  const n = parseFloat(normalized);
+  if (!Number.isFinite(n)) return 0;
+  return isNeg ? -n : n;
+}
+
 // Konversi DD/MM/YYYY atau ISO ke format standar YYYY-MM-DD agar mudah di-index & diurutkan di SQL
 export function normalizeDateISO(val: unknown): string {
   const s = String(val ?? '').trim();
