@@ -200,6 +200,12 @@ export default function DashboardTab({
 
   return (
     <div className="bg-sky-100 overflow-y-auto flex-1 flex flex-col min-h-0">
+      {process.env.NEXT_PUBLIC_READONLY === 'true' && (
+        <div className="mb-3 rounded-lg border border-amber-400 bg-amber-100 px-3 py-2 text-center text-xs font-extrabold text-amber-900">
+          ⚠️ MODE PEMELIHARAAN: Sistem sedang dalam mode perawatan dan tahap pembersihan data uji coba.
+          Sementara hanya bisa melihat data (Read-Only).
+        </div>
+      )}      
       {/* 1. HEADER PAPAN INFORMASI & SAPAAN */}
       <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-sky-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-4 border-b border-slate-700 shrink-0">
         <div>
